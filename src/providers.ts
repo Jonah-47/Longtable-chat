@@ -5,6 +5,7 @@ import { isPublicDeployment } from './guardrails.js';
 import type { ProviderConfig } from './types.js';
 
 const DEPRECATED_GEMINI_PREFIXES = ['gemini-1.5-', 'gemini-2.0-', 'gemini-2.5-'];
+const GEMINI_TRANSIENT_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 
 export type DnsLookupFn = (
   hostname: string,
@@ -369,15 +370,15 @@ export async function generateWithProvider(options: {
     const model = sanitizeGeminiModel(config.model);
     const client = new GoogleGenAI({ apiKey });
 
-    try {
+    const callGeminiModel = async (targetModel: string, budgetMs: number): Promise<string> => {
       const interaction = await withAbortTimeout(
         client.interactions.create({
-          model,
+          model: targetModel,
           system_instruction: systemPrompt,
           input: userPrompt,
           store: false,
         }),
-        timeoutMs,
+        budgetMs,
         signal,
       );
       const text = interaction.output_text?.trim();
@@ -385,7 +386,22 @@ export async function generateWithProvider(options: {
         throw new Error('Gemini 未返回有效文本内容。');
       }
       return text;
+    };
+
+    const startedAt = Date.now();
+    try {
+      return await callGeminiModel(model, timeoutMs);
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const isTransientOverload = /\b503\b|UNAVAILABLE|high demand|overloaded/i.test(errMsg);
+      const remainingMs = timeoutMs - (Date.now() - startedAt);
+      if (isTransientOverload && model !== GEMINI_TRANSIENT_FALLBACK_MODEL && remainingMs >= 3_000) {
+        try {
+          return await callGeminiModel(GEMINI_TRANSIENT_FALLBACK_MODEL, remainingMs);
+        } catch (fallbackErr) {
+          throw new Error(classifySafeProviderError('Gemini', fallbackErr));
+        }
+      }
       throw new Error(classifySafeProviderError('Gemini', err));
     }
   }

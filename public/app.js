@@ -94,6 +94,7 @@ const state = {
   activeMasterIds: ['freud', 'jung', 'adler'],
   mode: 'roundtable',
   provider: 'demo',
+  providerExplicitlyChosen: false,
   // Empty string means "use server default from /api/masters"
   geminiModel: '',
   openaiModel: '',
@@ -227,6 +228,7 @@ function loadLocalState() {
       }
       if (prefs.provider === 'demo' || prefs.provider === 'gemini' || prefs.provider === 'openai') {
         state.provider = prefs.provider;
+        state.providerExplicitlyChosen = true;
       }
       if (typeof prefs.geminiModel === 'string') {
         state.geminiModel = prefs.geminiModel.trim();
@@ -1137,6 +1139,7 @@ function bindEvents() {
   el.settingsForm.addEventListener('submit', (e) => {
     e.preventDefault();
     state.provider = el.providerSelect.value;
+    state.providerExplicitlyChosen = true;
     const gemModel = el.geminiModelInput.value.trim();
     const oaiUrl = sanitizeClientBaseUrl(el.openaiBaseUrlInput.value.trim());
     const oaiModel = el.openaiModelInput.value.trim();
@@ -1242,6 +1245,15 @@ async function init() {
   const data = await res.json();
   state.masters = data.masters;
   state.serverConfig = data.config;
+
+  // Auto-select live provider on fresh sessions when the server has an API key configured
+  if (!state.providerExplicitlyChosen) {
+    if (state.serverConfig.hasServerGeminiKey) {
+      state.provider = 'gemini';
+    } else if (state.serverConfig.hasServerOpenAiKey) {
+      state.provider = 'openai';
+    }
+  }
 
   const validIds = state.activeMasterIds.filter((id) => state.masters.some((m) => m.id === id));
   if (validIds.length === 0) {
