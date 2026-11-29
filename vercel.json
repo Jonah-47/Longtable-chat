@@ -1,7 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "outputDirectory": "public",
+  "buildCommand": "npm run build:web",
+  "outputDirectory": "dist-web",
   "functions": {
     "api/*.ts": {
       "maxDuration": 60,
@@ -9,9 +10,21 @@
       "supportsCancellation": true
     }
   },
+  "rewrites": [
+    {
+      "source": "/((?!api(?:/|$)|assets(?:/|$)|avatars(?:/|$)|.*\\.).*)",
+      "destination": "/index.html"
+    }
+  ],
   "headers": [
     {
       "source": "/avatars/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/assets/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
       ]

@@ -6,16 +6,34 @@ export type MasterId = string;
 
 export type ChatMode = 'roundtable' | 'parallel';
 
+export type ThinkingTier = 'quick' | 'balanced' | 'deep';
+
 export type ProviderKind = 'demo' | 'gemini' | 'openai';
 
-export type SpeakerRoleTag = 'lead' | 'chime' | 'direct' | 'parallel';
+export type SpeakerRoleTag = 'lead' | 'chime' | 'direct' | 'parallel' | 'expand';
 
 export type SafetyTier = 'safe' | 'clarify' | 'crisis';
+
+export type RoundStatus = 'complete' | 'partial' | 'failed' | 'blocked';
 
 export interface ReplyQuoteRef {
   shortName: string;
   excerpt: string;
   turnId?: string;
+}
+
+export interface PinnedQuoteInput {
+  turnId?: string;
+  speakerName: string;
+  content: string;
+  note?: string;
+}
+
+export interface TargetTurnRef {
+  turnId: string;
+  masterId?: MasterId;
+  shortName: string;
+  content: string;
 }
 
 export interface AvatarCredit {
@@ -30,6 +48,18 @@ export interface RoomPreset {
   id: string;
   label: string;
   masterIds: MasterId[];
+}
+
+export interface SalonProfile {
+  id: string;
+  roomId: RoomId;
+  featured?: boolean;
+  title: string;
+  subtitle: string;
+  masterIds: MasterId[];
+  openingQuestion: string;
+  followUpHint?: string;
+  tensionNote?: string;
 }
 
 export interface RoomProfile {
@@ -101,6 +131,7 @@ export interface MasterTurnResult {
   respondingTo: string[];
   replyTo?: ReplyQuoteRef;
   roleTag?: SpeakerRoleTag;
+  stanceLabel?: string;
   providerUsed: ProviderKind;
   isFallback?: boolean;
   error?: string;
@@ -126,6 +157,8 @@ export type StreamEvent =
       mode: ChatMode;
       isDebate?: boolean;
       mentionedMasters?: MasterId[];
+      thinkingTier?: ThinkingTier;
+      expandTurn?: boolean;
     }
   | {
       type: 'speaker_start';
@@ -134,6 +167,7 @@ export type StreamEvent =
       shortName: string;
       roleTag?: SpeakerRoleTag;
       replyTo?: ReplyQuoteRef;
+      stanceLabel?: string;
     }
   | {
       type: 'speaker_delta';
@@ -165,4 +199,6 @@ export type StreamEvent =
     }
   | {
       type: 'done';
+      roundStatus?: RoundStatus;
+      missingSpeakers?: MasterId[];
     };

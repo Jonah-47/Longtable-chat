@@ -10,8 +10,10 @@ import {
 } from './guardrails.js';
 import {
   getDefaultActiveMasterIds,
+  getMasterById,
   getMasters,
   getRooms,
+  getSalons,
   isValidMasterId,
   isValidRoomId,
 } from './personas.js';
@@ -24,11 +26,22 @@ import {
 } from './providers.js';
 import { runChatRound, runDebateRound } from './roundtable.js';
 import { classifySingleMessage, NON_CLINICAL_DISCLAIMER } from './safety.js';
-import type { ChatMode, HistoryItem, MasterId, ProviderKind, RoomId, StreamEvent } from './types.js';
+import type {
+  ChatMode,
+  HistoryItem,
+  MasterId,
+  PinnedQuoteInput,
+  ProviderKind,
+  RoomId,
+  StreamEvent,
+  TargetTurnRef,
+  ThinkingTier,
+} from './types.js';
 
 export const MAX_BODY_BYTES = 100 * 1024;
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_HISTORY_ITEMS = 40;
+const MAX_PINNED_QUOTES = 5;
 
 export interface HandlerOptions {
   demoDelayMs?: number;
@@ -224,6 +237,17 @@ function sanitizeMasterIds(raw: unknown, roomId: RoomId): MasterId[] {
   return valid.length > 0 ? valid.slice(0, 5) : getDefaultActiveMasterIds(roomId);
 }
 
+function sanitizeOptionalMasterList(raw: unknown): MasterId[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const valid: MasterId[] = [];
+  for (const id of raw) {
+    if (typeof id === 'string' && isValidMasterId(id) && !valid.includes(id)) {
+      valid.push(id);
+    }
+  }
+  return valid.length > 0 ? valid.slice(0, 5) : undefined;
+}
+
 function sanitizeProvider(raw: unknown): ProviderKind {
   if (raw === 'gemini' || raw === 'openai' || raw === 'demo') return raw;
   return 'demo';
@@ -231,6 +255,80 @@ function sanitizeProvider(raw: unknown): ProviderKind {
 
 function sanitizeMode(raw: unknown): ChatMode {
   return raw === 'parallel' ? 'parallel' : 'roundtable';
+}
+
+function sanitizeThinkingTier(raw: unknown): ThinkingTier | undefined {
+  if (raw === 'quick' || raw === 'balanced' || raw === 'deep') return raw;
+  return undefined;
+}
+
+function resolveTargetTurnFromHistory(rawTarget: unknown, history: HistoryItem[]): TargetTurnRef | null | undefined {
+  if (rawTarget === undefined || rawTarget === null || rawTarget === '') return undefined;
+  if (typeof rawTarget !== 'string') return null;
+  const targetId = rawTarget.trim().slice(0, 64);
+  if (!targetId) return undefined;
+  const matched = history.find((item) => item.role === 'master' && item.turnId === targetId);
+  if (!matched) return null;
+  const shortName =
+    matched.masterName ||
+    (matched.masterId ? getMasterById(matched.masterId)?.shortName : undefined) ||
+    '嘉宾';
+  return {
+    turnId: targetId,
+    masterId: matched.masterId,
+    shortName,
+    content: matched.content,
+  };
+}
+
+function sanitizePinnedQuotes(raw: unknown, history: HistoryItem[]): PinnedQuoteInput[] {
+  if (!Array.isArray(raw)) return [];
+  const results: PinnedQuoteInput[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const entry of raw) {
+    if (results.length >= MAX_PINNED_QUOTES) break;
+    if (typeof entry === 'string') {
+      const turnId = entry.trim().slice(0, 64);
+      if (!turnId || seenKeys.has(turnId)) continue;
+      const matched = history.find((item) => item.role === 'master' && item.turnId === turnId);
+      if (!matched) continue;
+      seenKeys.add(turnId);
+      results.push({
+        turnId,
+        speakerName:
+          matched.masterName ||
+          (matched.masterId ? getMasterById(matched.masterId)?.shortName : undefined) ||
+          '嘉宾',
+        content: matched.content.slice(0, 320),
+      });
+    } else if (entry && typeof entry === 'object') {
+      const rec = entry as Record<string, unknown>;
+      const turnId = typeof rec.turnId === 'string' ? rec.turnId.trim().slice(0, 64) : undefined;
+      const note = typeof rec.note === 'string' ? rec.note.trim().slice(0, 140) : undefined;
+      const matched = turnId
+        ? history.find((item) => item.role === 'master' && item.turnId === turnId)
+        : undefined;
+      const speakerName = matched
+        ? matched.masterName ||
+          (matched.masterId ? getMasterById(matched.masterId)?.shortName : undefined) ||
+          '嘉宾'
+        : typeof rec.speakerName === 'string'
+          ? rec.speakerName.trim().slice(0, 40)
+          : '';
+      const content = matched
+        ? matched.content.slice(0, 320)
+        : typeof rec.content === 'string'
+          ? rec.content.trim().slice(0, 320)
+          : '';
+      if (!speakerName || !content) continue;
+      const key = turnId || `${speakerName}:${content.slice(0, 48)}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      results.push({ turnId, speakerName, content, note: note || undefined });
+    }
+  }
+  return results;
 }
 
 /**
@@ -289,6 +387,7 @@ export function handleMasters(req: http.IncomingMessage, res: http.ServerRespons
   sendJson(res, 200, {
     rooms: getRooms(),
     masters: getMasters(),
+    salons: getSalons(),
     config: {
       hasServerGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
       hasServerOpenAiKey: Boolean(process.env.OPENAI_API_KEY?.trim()),
@@ -352,10 +451,32 @@ async function handleRoundtableEndpoint(
   const roomId = sanitizeRoomId(body.roomId);
   const activeMasterIds = sanitizeMasterIds(body.activeMasterIds, roomId);
   const history = sanitizeHistory(body.history);
+  const thinkingTier = sanitizeThinkingTier(body.thinkingTier);
+  const pinnedQuotes = sanitizePinnedQuotes(body.pinnedQuotes, history);
+  const targetTurn = resolveTargetTurnFromHistory(body.targetTurn, history);
+  const preferredResponderId =
+    typeof body.preferredResponderId === 'string' && isValidMasterId(body.preferredResponderId)
+      ? body.preferredResponderId
+      : undefined;
+  const sessionSummary =
+    typeof body.sessionSummary === 'string' ? body.sessionSummary.trim().slice(0, 800) : undefined;
+  const retrySpeakerIds = sanitizeOptionalMasterList(body.retrySpeakerIds);
   const demoDelayMs = options?.demoDelayMs ?? 180;
 
+  if (targetTurn === null) {
+    sendJson(res, 400, { error: '指定的回应目标不在当前对话记录中。' });
+    return;
+  }
+
   if (kind === 'chat') {
-    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    const expandTurn = body.expandTurn === true;
+    if (expandTurn && (!targetTurn || !targetTurn.masterId)) {
+      sendJson(res, 400, { error: '深入展开需要指定一条有效的嘉宾发言。' });
+      return;
+    }
+
+    const rawMsg = typeof body.message === 'string' ? body.message.trim() : '';
+    const message = rawMsg || (expandTurn ? '深入展开' : '');
     if (!message) {
       sendJson(res, 400, { error: '请输入你想与大师讨论的内容。' });
       return;
@@ -391,6 +512,13 @@ async function handleRoundtableEndpoint(
         mode,
         history,
         providerConfig: { provider, apiKey, model, baseUrl },
+        thinkingTier,
+        pinnedQuotes,
+        targetTurn,
+        preferredResponderId,
+        expandTurn,
+        sessionSummary,
+        retrySpeakerIds,
         onEvent: emit,
         signal: abortController.signal,
         demoDelayMs,
@@ -405,7 +533,7 @@ async function handleRoundtableEndpoint(
     return;
   }
 
-  if (activeMasterIds.length < 2) {
+  if (activeMasterIds.length < 2 && !preferredResponderId) {
     sendJson(res, 400, { error: '开启圆桌交锋至少需要选择 2 位在席大师。' });
     return;
   }
@@ -445,6 +573,11 @@ async function handleRoundtableEndpoint(
       activeMasterIds,
       history,
       providerConfig: { provider, apiKey, model, baseUrl },
+      thinkingTier,
+      pinnedQuotes,
+      targetTurn,
+      preferredResponderId,
+      sessionSummary,
       onEvent: emit,
       signal: abortController.signal,
       demoDelayMs,

@@ -23,13 +23,15 @@ export function getDefaultGeminiModel(): string {
 export function buildGeminiGenerationConfig(
   targetModel: string,
   maxOutputTokens: number,
+  thinkingLevelOverride?: 'low' | 'medium' | 'high',
 ): Record<string, unknown> {
   if (targetModel.startsWith('gemini-4-')) {
-    // Gemini 4 models with thinking_level 'high' can use 1500-3000+ thought tokens inside max_output_tokens
+    const level = thinkingLevelOverride ?? 'high';
+    const minTokens = level === 'low' ? 1024 : level === 'medium' ? 2048 : 4096;
     return {
-      max_output_tokens: Math.max(maxOutputTokens, 4096),
+      max_output_tokens: Math.max(maxOutputTokens, minTokens),
       temperature: 0.9,
-      thinking_level: 'high',
+      thinking_level: level,
     };
   }
   const cfg: Record<string, unknown> = {
@@ -528,14 +530,15 @@ export async function generateWithProvider(options: {
   signal?: AbortSignal;
   timeoutMs?: number;
   maxOutputTokens?: number;
+  thinkingLevel?: 'low' | 'medium' | 'high';
   onDelta?: (text: string) => void;
   fetchImpl?: typeof fetch;
   dnsLookup?: DnsLookupFn;
 }): Promise<string> {
-  const { config, systemPrompt, userPrompt, signal, onDelta } = options;
+  const { config, systemPrompt, userPrompt, signal, onDelta, thinkingLevel } = options;
   const fetchFn = options.fetchImpl ?? fetch;
   const timeoutMs = Math.max(1_500, Math.min(options.timeoutMs ?? 26_000, 45_000));
-  const maxOutputTokens = Math.max(80, Math.min(options.maxOutputTokens ?? 220, 480));
+  const maxOutputTokens = Math.max(80, Math.min(options.maxOutputTokens ?? 220, 900));
 
   if (config.provider === 'gemini') {
     const apiKey = (config.apiKey ?? '').trim() || (process.env.GEMINI_API_KEY ?? '').trim();
@@ -557,7 +560,7 @@ export async function generateWithProvider(options: {
         ? AbortSignal.any([signal, timeoutController.signal])
         : timeoutController.signal;
 
-      const genConfig = buildGeminiGenerationConfig(targetModel, maxOutputTokens);
+      const genConfig = buildGeminiGenerationConfig(targetModel, maxOutputTokens, thinkingLevel);
 
       let fullText = '';
       let activeStepType = '';

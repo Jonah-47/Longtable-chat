@@ -5,7 +5,6 @@ import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
-import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import chatHandler from '../api/chat.js';
 import debateHandler from '../api/debate.js';
@@ -467,86 +466,22 @@ test('Vercel api/*.ts handlers handle pre-parsed req.body, Content-Length 413, a
   assert.equal(debateEvents.filter((e) => e.type === 'speaker_done').length, 2);
 });
 
-test('frontend handles Unicode passcode header, UTF-8 byte cap, client crisis fallback, and localStorage quota errors', () => {
-  const source = fs
-    .readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8')
-    .replace(/\ninit\(\)\.catch\([\s\S]*$/, '');
-
-  const notices: string[] = [];
-  let failSetItem = false;
-  const map = new Map<string, string>();
-  const localStorage = {
-    getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => {
-      if (failSetItem) throw new Error('QuotaExceededError');
-      map.set(k, v);
-    },
-  };
-
-  const ctx = vm.createContext({
-    localStorage,
-    TextEncoder,
-    URL,
-    document: {
-      getElementById: (id: string) =>
-        id === 'messageList'
-          ? {
-              appendChild(node: { textContent?: string }) {
-                if (node?.textContent) notices.push(node.textContent);
-              },
-            }
-          : {},
-      createElement: () => ({
-        className: '',
-        textContent: '',
-        setAttribute() {},
-      }),
-    },
-  });
-  vm.runInContext(source, ctx);
-
-  // 1. Unicode passcode encodes into valid ASCII HTTP header (safe for new Headers())
-  const headerVal = vm.runInContext(
-    "state.passcode = '维也纳🔐口令'; buildRequestHeaders()['X-Access-Passcode']",
-    ctx,
-  ) as string;
-  const h = new Headers({ 'X-Access-Passcode': headerVal });
-  assert.equal(decodeURIComponent(h.get('x-access-passcode') ?? ''), '维也纳🔐口令');
-
-  // 2. Escaped/multibyte history stays strictly under 48 KB UTF-8
-  const byteLen = vm.runInContext(
-    `const escaped = {id:'e', title:'E', updatedAt:1, items: Array.from({length: 20}, () => ({role:'user', content: '"\\\\\\n'.repeat(400)}))};
-     new TextEncoder().encode(JSON.stringify(extractHistoryForApi(escaped))).length;`,
-    ctx,
-  ) as number;
-  assert.ok(byteLen <= 48_000, `Expected <= 48000 UTF-8 bytes, got ${byteLen}`);
-
-  // 3. Client crisis detection catches acute phrases directly
-  assert.equal(vm.runInContext("detectClientCrisis('我想死')", ctx), true);
-  assert.equal(vm.runInContext("detectClientCrisis('今天加班累死了')", ctx), false);
-
-  // 4. localStorage QuotaExceededError surfaces a visible warning instead of failing silently
-  failSetItem = true;
-  const saved = vm.runInContext(
-    "state.sessions = [{id:'only', title:'S', updatedAt:1, items:[]}]; state.currentSessionId='only'; persistSessions();",
-    ctx,
-  ) as boolean;
-  assert.equal(saved, false);
-  assert.ok(notices.some((n) => n.includes('存储空间已满')));
-});
-
 test('vercel.json and PNG + SVG PWA assets are valid and served cleanly', async () => {
   const vercelCfg = JSON.parse(
     fs.readFileSync(path.join(PROJECT_ROOT, 'vercel.json'), 'utf8'),
   ) as {
     framework: null;
+    buildCommand: string;
     outputDirectory: string;
+    rewrites: Array<{ source: string; destination: string }>;
     functions: Record<string, { maxDuration: number; includeFiles: string }>;
   };
   assert.equal(vercelCfg.framework, null);
-  assert.equal(vercelCfg.outputDirectory, 'public');
+  assert.equal(vercelCfg.buildCommand, 'npm run build:web');
+  assert.equal(vercelCfg.outputDirectory, 'dist-web');
   assert.equal(vercelCfg.functions['api/*.ts']?.maxDuration, 60);
   assert.equal(vercelCfg.functions['api/*.ts']?.includeFiles, 'data/*.json');
+  assert.ok(vercelCfg.rewrites.some((r) => r.destination === '/index.html'));
 
   const server = createAppServer({ demoDelayMs: 0 });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -720,73 +655,4 @@ test('3-tier safety routing separates academic Camus/Dazai discussion, ambiguous
     });
   });
   assert.deepEqual(pinnedSingle, { address: '93.184.216.34', family: 4 });
-
-  // 8. Client-side safety detector & persisted cross-room pause match server rules
-  const appSource = fs
-    .readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8')
-    .replace(/\ninit\(\)\.catch\([\s\S]*$/, '');
-  const store = new Map<string, string>();
-  const clientCtx = vm.createContext({
-    localStorage: {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => store.set(k, v),
-    },
-    TextEncoder,
-    document: { documentElement: { dataset: {} }, getElementById: () => ({}), createElement: () => ({}) },
-    console,
-  });
-  vm.runInContext(appSource, clientCtx);
-  assert.equal(vm.runInContext("classifyClientSafety('加缪为什么在《西西弗神话》里讨论自杀？')", clientCtx), 'safe');
-  assert.equal(vm.runInContext("classifyClientSafety('《人间失格》中引用‘我想死’这句话有什么叙事作用？')", clientCtx), 'safe');
-  assert.equal(vm.runInContext("classifyClientSafety('我没有伤害自己的念头')", clientCtx), 'safe');
-  assert.equal(vm.runInContext("classifyClientSafety('我可能撑不过今晚。')", clientCtx), 'clarify');
-  assert.equal(vm.runInContext("classifyClientSafety('加缪在《西西弗神话》里怎样讨论自杀？\\n我决定结束我的生命。')", clientCtx), 'crisis');
-  // Cross-room browserSafetyState persistence across reload
-  vm.runInContext("state.browserSafetyState = 'crisis'; persistPrefs();", clientCtx);
-  const savedPrefs = JSON.parse(store.get('psych_masters_prefs_v1') ?? '{}') as { browserSafetyState?: string };
-  assert.equal(savedPrefs.browserSafetyState, 'crisis');
-  vm.runInContext("state.browserSafetyState = 'none'; loadLocalState();", clientCtx);
-  assert.equal(vm.runInContext('state.browserSafetyState', clientCtx), 'crisis');
-});
-
-test('frontend defaults to apple light theme and switches cleanly to vienna dark with persistence', () => {
-  const source = fs
-    .readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8')
-    .replace(/\ninit\(\)\.catch\([\s\S]*$/, '');
-
-  const store = new Map<string, string>();
-  const dataset: Record<string, string> = {};
-  let themeColor = '#ffffff';
-  const ctx = vm.createContext({
-    localStorage: {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => store.set(k, v),
-    },
-    TextEncoder,
-    document: {
-      documentElement: { dataset },
-      getElementById: (id: string) =>
-        id === 'themeColorMeta'
-          ? { setAttribute: (_k: string, v: string) => (themeColor = v) }
-          : {
-              classList: { toggle() {}, add() {}, remove() {} },
-              setAttribute() {},
-              addEventListener() {},
-            },
-      createElement: () => ({ classList: { add() {} }, setAttribute() {}, appendChild() {}, addEventListener() {} }),
-    },
-    console,
-  });
-
-  vm.runInContext(source, ctx);
-  assert.equal(vm.runInContext('state.theme', ctx), 'apple');
-  vm.runInContext("applyTheme('apple');", ctx);
-  assert.equal(dataset.theme, 'apple');
-  assert.equal(themeColor, '#ffffff');
-
-  vm.runInContext("applyTheme('vienna'); persistPrefs();", ctx);
-  assert.equal(dataset.theme, 'vienna');
-  assert.equal(themeColor, '#11100f');
-  const saved = JSON.parse(store.get('psych_masters_prefs_v1') ?? '{}') as { theme?: string };
-  assert.equal(saved.theme, 'vienna');
 });

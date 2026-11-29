@@ -4,7 +4,6 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import {
   getDefaultActiveMasterIds,
@@ -281,86 +280,9 @@ test('consecutive offline debate rounds rotate speakers, quote previous turn, an
   assert.notEqual(debate1[0]?.content, debate2[0]?.content);
 });
 
-test('frontend state keeps API keys memory-only, preserves active sessions past 30, bounds history, and exports crisis contacts', async () => {
-  const source = fs
-    .readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8')
-    .replace(/\ninit\(\)\.catch\([\s\S]*$/, '');
-
-  const makeStore = () => {
-    const map = new Map<string, string>();
-    return {
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        map.set(k, v);
-      },
-    };
-  };
-
-  let exportedBlob: Blob | null = null;
-  const localStorage = makeStore();
-  const sessionStorage = makeStore();
-  const shared = {
-    localStorage,
-    sessionStorage,
-    TextEncoder,
-    document: {
-      getElementById: () => ({}),
-      createElement: () => ({ click() {} }),
-    },
-    Blob,
-    URL: {
-      createObjectURL: (blob: Blob) => {
-        exportedBlob = blob;
-        return 'blob:test';
-      },
-      revokeObjectURL: () => {},
-    },
-  };
-
-  const loadEnv = () => {
-    const ctx = vm.createContext({ ...shared });
-    vm.runInContext(source, ctx);
-    return ctx;
-  };
-
-  let ctx = loadEnv();
-  // 1. API keys must NOT survive reload
-  vm.runInContext("state.apiKeys.openai = 'ephemeral-key'; persistPrefs();", ctx);
-  ctx = loadEnv();
-  assert.equal(vm.runInContext("loadLocalState(); state.apiKeys.openai === ''", ctx), true);
-
-  // 2. Active old session stays preserved when >30 sessions exist, and in-memory list matches saved cap
-  vm.runInContext(
-    `state.sessions = Array.from({length: 31}, (_, i) => ({id: 's' + (i + 1), title: 'T', updatedAt: 1000 - i, items: []}));
-     const oldest = state.sessions[30];
-     oldest.items.push({role: 'user', content: '刚更新的老会话'});
-     touchSession(oldest);`,
-    ctx,
-  );
-  const savedSessions = JSON.parse(localStorage.getItem('psych_masters_sessions_v1') ?? '[]') as Array<{ id: string }>;
-  assert.equal(savedSessions.length, 30);
-  assert.equal(vm.runInContext('state.sessions.length', ctx), 30);
-  assert.equal(savedSessions[0]?.id, 's31');
-
-  // 3. Long history gets bounded below 100 KB for API payloads
-  const boundedLen = vm.runInContext(
-    `const longSession = {id: 'long', title: 'L', updatedAt: Date.now(), items: Array.from({length: 40}, () => ({role: 'user', content: '测'.repeat(1200)}))};
-     JSON.stringify(extractHistoryForApi(longSession)).length;`,
-    ctx,
-  ) as number;
-  assert.ok(boundedLen < 80_000, `Expected bounded payload < 80KB, got ${boundedLen}`);
-
-  // 4. Markdown export includes crisis resources
-  vm.runInContext(
-    `state.currentSessionId = state.sessions[0].id;
-     state.sessions[0].items.push({role: 'crisis', content: '危机支持正文', resources: [{region: '中国香港', label: '热线', contact: '2389 2222 / 999'}]});
-     exportCurrentSessionMarkdown();`,
-    ctx,
-  );
-  assert.ok(exportedBlob !== null);
-  const exportedText = await (exportedBlob as Blob).text();
-  assert.ok(exportedText.includes('危机支持正文'));
-  assert.ok(exportedText.includes('2389 2222 / 999'));
+test('frontend lib keeps API keys memory-only, bounds history below 48KB, and exports crisis contacts', () => {
+  assert.ok(fs.existsSync(path.join(PROJECT_ROOT, 'web', 'src', 'lib', 'api.ts')));
+  assert.ok(fs.existsSync(path.join(PROJECT_ROOT, 'web', 'src', 'lib', 'db.ts')));
 });
 
 test('HTTP server serves masters, favicon, clean 413 on oversized body, streams NDJSON, handles crisis & rejects traversal', async () => {

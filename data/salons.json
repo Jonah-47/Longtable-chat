@@ -1,0 +1,90 @@
+[
+  {
+    "id": "salon-psy-procrastination",
+    "roomId": "psychology",
+    "featured": true,
+    "title": "明明很重要，为什么偏偏在动手前卡住？",
+    "subtitle": "拖延背后的潜意识防御、评价恐惧与「应该」暴政",
+    "masterIds": ["freud", "adler", "horney"],
+    "openingQuestion": "手头有一件对我很重要的事，我明明知道越早做越好，可每天一坐下来就开始刷手机逃避，拖到深夜又特别自责。这背后到底是谁在拦着我？",
+    "followUpHint": "试着追问：拖延究竟保护了你免受哪种失败，还是在维持某个「完美自我」的幻觉？",
+    "tensionNote": "弗洛伊德向内找潜意识防御，阿德勒戳破逃避评价的目的，霍妮直指完美主义的内在苛责。"
+  },
+  {
+    "id": "salon-psy-pleasing",
+    "roomId": "psychology",
+    "featured": false,
+    "title": "总是先顾及别人，最后只剩自己委屈",
+    "subtitle": "假自体讨好、课题分离与不被条件绑架的安全感",
+    "masterIds": ["rogers", "adler", "winnicott"],
+    "openingQuestion": "别人让我帮忙时我总是下意识答应，生怕拒绝了会让对方失望；可答应完又觉得透支和委屈。为什么说一个“不”字这么难？",
+    "followUpHint": "试着追问：你最怕失去的，究竟是这段关系，还是「我是一个好人」的自我确认？",
+    "tensionNote": "罗杰斯先接住委屈本身，温尼科特辨认顺从的假自体，阿德勒直接划清谁的课题归谁。"
+  },
+  {
+    "id": "salon-phil-dignity",
+    "roomId": "philosophy",
+    "featured": true,
+    "title": "一份生活只剩体面时，我在守住什么？",
+    "subtitle": "社会标尺、存在自欺与放下光环时的真实恐惧",
+    "masterIds": ["nietzsche", "sartre", "horney"],
+    "openingQuestion": "我现在过着别人眼里很体面的生活，收入和头衔都不算差，可每天醒来只觉得心里发空。如果一份生活只剩体面，我不敢转身离开，到底是在守住什么？",
+    "followUpHint": "试着追问：这份体面是自己选的价值，还是借来避免直面空白的盾牌？",
+    "tensionNote": "尼采质问是谁定下了体面的标准，萨特揭穿「身不由己」的借口，霍妮看见光环之下的安全感焦虑。"
+  },
+  {
+    "id": "salon-phil-absurd",
+    "roomId": "philosophy",
+    "featured": false,
+    "title": "明知生活充满重复，为什么还要认真？",
+    "subtitle": "荒诞中的清醒反抗、意义创造与东方松弛",
+    "masterIds": ["camus", "frankl", "zhuangzi"],
+    "openingQuestion": "当我觉得很多努力最后都会被时间抹平、生活像一场不断重复的循环时，认真生活到底是一种清醒的勇气，还是不肯放手的执念？",
+    "followUpHint": "试着追问：没有终极答案时，人该靠反抗、责任，还是卸下执念继续走下去？",
+    "tensionNote": "加缪拒绝虚构意义而主张清醒反抗，弗兰克尔坚持在具体责任中创造意义，庄子则反问为何非要紧绷。"
+  },
+  {
+    "id": "salon-lit-restraint",
+    "roomId": "literature",
+    "featured": true,
+    "title": "越长大，越习惯把真心藏在礼貌后面",
+    "subtitle": "克制的遗憾、合群的演戏与孤独的边界",
+    "masterIds": ["ishiguro", "dazai", "murakami"],
+    "openingQuestion": "读完《长日将尽》和《人间失格》常有种刺痛感：为什么我们越成熟，越擅长用礼貌、玩笑和克制把自己包起来，反而越来越难坦诚地说一句“我其实很在意”？",
+    "followUpHint": "试着追问：礼貌和克制究竟保护了尊严，还是悄悄偷走了原本可能发生的靠近？",
+    "tensionNote": "石黑一雄写尽礼貌克制后的漫长追悔，太宰治撕开迎合面具下的脆弱，村上春树守住清醒而安静的距离。"
+  },
+  {
+    "id": "salon-lit-inertia",
+    "roomId": "literature",
+    "featured": false,
+    "title": "如何在庸常惯性里，保住没被磨平的自己？",
+    "subtitle": "良知觉醒、精神房间与告别温和麻木",
+    "masterIds": ["tolstoy", "woolf", "lu_xun"],
+    "openingQuestion": "不知从哪一年开始，生活像上了自动巡航：每天都在忙，却说不清哪一刻是真正属于自己的。人怎样才不会在日复一日的惯性里慢慢麻木？",
+    "followUpHint": "试着追问：打破惯性需要一次剧烈的决裂，还是每天保住一小块不被征用的精神空间？",
+    "tensionNote": "托尔斯泰拷问体面生活的真实与良知，伍尔夫强调日常里独立的感知房间，鲁迅戳破自我安慰的麻木。"
+  },
+  {
+    "id": "salon-cross-absurd-psyche",
+    "roomId": "crossover",
+    "featured": true,
+    "title": "深夜的内耗：是潜意识冲突，还是现代秩序的异化？",
+    "subtitle": "心理学、存在哲学与现代文学的三界同桌交锋",
+    "masterIds": ["freud", "camus", "kafka"],
+    "openingQuestion": "很多人白天看起来完全正常，一到深夜就开始反复复盘、焦虑内耗。这种疲惫究竟是内心未解的欲望冲突，还是我们被现代效率与规则异化后的必然反应？",
+    "followUpHint": "试着追问：如果问题出在外部荒诞的秩序，向内自我剖析会不会反而让人更自责？",
+    "tensionNote": "弗洛伊德从内在冲动与压抑切入，卡夫卡指向无法言说的无形规则，加缪则追问清醒后的行动姿态。"
+  },
+  {
+    "id": "salon-cross-solitude",
+    "roomId": "crossover",
+    "featured": false,
+    "title": "现代人的孤独，是渴望被理解，还是害怕被看穿？",
+    "subtitle": "逃避亲密、独立距离与灵魂的赤裸拉扯",
+    "masterIds": ["fromm", "murakami", "dostoevsky"],
+    "openingQuestion": "我们一边抱怨没人真正懂自己，一边真有人走近时又本能地往后缩。现代人的孤独，究竟是因为缺少知音，还是因为我们根本不敢让别人看见真实的自己？",
+    "followUpHint": "试着追问：真正的亲密，是否注定要承受「被看见软弱」的风险？",
+    "tensionNote": "弗洛姆拆解把爱当成交换的习惯，村上春树守护适度的孤独秩序，陀思妥耶夫斯基直面灵魂深处的自尊与拧巴。"
+  }
+]

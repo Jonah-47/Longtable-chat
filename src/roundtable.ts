@@ -20,11 +20,15 @@ import type {
   MasterId,
   MasterProfile,
   MasterTurnResult,
+  PinnedQuoteInput,
   ProviderConfig,
   ReplyQuoteRef,
   RoomId,
+  RoundStatus,
   SpeakerRoleTag,
   StreamEvent,
+  TargetTurnRef,
+  ThinkingTier,
 } from './types.js';
 
 export type EventCallback = (event: StreamEvent) => void;
@@ -38,7 +42,45 @@ function makeTurnId(masterId: MasterId, idx: number): string {
 
 function makeExcerpt(text: string): string {
   const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > 32 ? `${clean.slice(0, 32)}…` : clean;
+  return clean.length > 42 ? `${clean.slice(0, 42)}…` : clean;
+}
+
+function resolveThinkingLevel(
+  tier: ThinkingTier | undefined,
+  roleTag: SpeakerRoleTag,
+): 'low' | 'medium' | 'high' {
+  if (roleTag === 'expand') return 'high';
+  if (!tier) return 'high'; // Preserve V1 default when callers omit thinkingTier
+  if (tier === 'quick') return 'low';
+  if (tier === 'balanced') {
+    return roleTag === 'chime' ? 'low' : 'medium';
+  }
+  return roleTag === 'chime' ? 'medium' : 'high';
+}
+
+function resolveMaxOutputTokens(tier: ThinkingTier | undefined, roleTag: SpeakerRoleTag): number {
+  if (roleTag === 'expand') return 560;
+  if (roleTag === 'chime') {
+    return tier === 'deep' ? 220 : 150;
+  }
+  if (tier === 'deep') return 320;
+  if (tier === 'quick') return 160;
+  return 220;
+}
+
+function computeRoundOutcome(
+  plannedSpeakers: MasterId[],
+  completedTurns: MasterTurnResult[],
+): { roundStatus: RoundStatus; missingSpeakers: MasterId[] } {
+  const completedIds = new Set(completedTurns.map((t) => t.masterId));
+  const missingSpeakers = plannedSpeakers.filter((id) => !completedIds.has(id));
+  if (missingSpeakers.length === 0) {
+    return { roundStatus: 'complete', missingSpeakers: [] };
+  }
+  if (completedTurns.length > 0) {
+    return { roundStatus: 'partial', missingSpeakers };
+  }
+  return { roundStatus: 'failed', missingSpeakers };
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -96,7 +138,12 @@ async function produceSingleMasterTurn(options: {
   history: HistoryItem[];
   mode: ChatMode;
   roleTag: SpeakerRoleTag;
+  stanceLabel?: string;
   replyTo?: ReplyQuoteRef;
+  targetTurn?: TargetTurnRef;
+  pinnedQuotes?: PinnedQuoteInput[];
+  sessionSummary?: string;
+  thinkingTier?: ThinkingTier;
   providerConfig: ProviderConfig;
   previousTurns: MasterTurnResult[];
   isDebate?: boolean;
@@ -114,7 +161,12 @@ async function produceSingleMasterTurn(options: {
     history,
     mode,
     roleTag,
+    stanceLabel,
     replyTo,
+    targetTurn,
+    pinnedQuotes,
+    sessionSummary,
+    thinkingTier,
     providerConfig,
     previousTurns,
     isDebate,
@@ -125,22 +177,26 @@ async function produceSingleMasterTurn(options: {
   } = options;
 
   const respondingTo =
-    mode === 'roundtable' || isDebate
+    mode === 'roundtable' || isDebate || roleTag === 'expand'
       ? replyTo
         ? [replyTo.shortName]
         : previousTurns.map((t) => t.shortName)
       : [];
 
   if (providerConfig.provider === 'demo') {
-    const content = generateDemoReply({
+    const baseContent = generateDemoReply({
       master,
       userMessage,
       mode,
-      roleTag,
+      roleTag: roleTag === 'expand' ? 'lead' : roleTag,
       previousSpeakers: previousTurns.map((t) => ({ id: t.masterId, shortName: t.shortName })),
       isDebate,
       debateRound,
     });
+    const content =
+      roleTag === 'expand' && targetTurn
+        ? `${baseContent}\n\n如果顺着刚才那句「${makeExcerpt(targetTurn.content)}」再往下拆一层，真正值得留意的往往不是表面的对错，而是这个判断成立的前提：当你把精力全耗在维持外部尺度时，内心真正想保护的东西反而退到了阴影里。`
+        : baseContent;
     await emitDemoStreamingText(content, turnId, master.id, onEvent, options.demoDelayMs ?? 120, signal);
     if (signal?.aborted) return {};
     return {
@@ -159,12 +215,19 @@ async function produceSingleMasterTurn(options: {
         respondingTo,
         replyTo,
         roleTag,
+        stanceLabel,
         providerUsed: 'demo',
       },
     };
   }
 
-  const systemPrompt = buildMasterSystemPrompt(master, { peers, mode, roleTag, isDebate });
+  const systemPrompt = buildMasterSystemPrompt(master, {
+    peers,
+    mode,
+    roleTag,
+    isDebate,
+    thinkingTier,
+  });
   const userPrompt = buildTurnUserPrompt({
     userMessage,
     history: history.filter((h) => h.role === 'user' || h.role === 'master'),
@@ -178,9 +241,13 @@ async function produceSingleMasterTurn(options: {
         : [],
     isDebate,
     roleTag,
+    targetTurn,
+    pinnedQuotes,
+    sessionSummary,
   });
 
-  const maxOutputTokens = roleTag === 'chime' ? 120 : 210;
+  const maxOutputTokens = resolveMaxOutputTokens(thinkingTier, roleTag);
+  const thinkingLevel = resolveThinkingLevel(thinkingTier, roleTag);
 
   try {
     const content = await generateWithProvider({
@@ -190,6 +257,7 @@ async function produceSingleMasterTurn(options: {
       signal,
       timeoutMs,
       maxOutputTokens,
+      thinkingLevel,
       onDelta: (text) => {
         if (!signal?.aborted) {
           onEvent({ type: 'speaker_delta', turnId, masterId: master.id, text });
@@ -212,6 +280,7 @@ async function produceSingleMasterTurn(options: {
         respondingTo,
         replyTo,
         roleTag,
+        stanceLabel,
         providerUsed: providerConfig.provider,
       },
     };
@@ -228,6 +297,13 @@ export async function runChatRound(options: {
   mode: ChatMode;
   history: HistoryItem[];
   providerConfig: ProviderConfig;
+  thinkingTier?: ThinkingTier;
+  pinnedQuotes?: PinnedQuoteInput[];
+  targetTurn?: TargetTurnRef;
+  preferredResponderId?: MasterId;
+  expandTurn?: boolean;
+  sessionSummary?: string;
+  retrySpeakerIds?: MasterId[];
   onEvent: EventCallback;
   signal?: AbortSignal;
   demoDelayMs?: number;
@@ -240,6 +316,13 @@ export async function runChatRound(options: {
     mode,
     history,
     providerConfig,
+    thinkingTier,
+    pinnedQuotes,
+    targetTurn,
+    preferredResponderId,
+    expandTurn,
+    sessionSummary,
+    retrySpeakerIds,
     onEvent,
     signal,
     demoDelayMs = 120,
@@ -248,24 +331,44 @@ export async function runChatRound(options: {
   const safety = assessSafety(message, history);
   if (safety.tier === 'crisis') {
     const crisis = buildCrisisResponse(safety.isFollowUp);
-    onEvent({ type: 'meta', roomId, speakers: [], mode });
+    onEvent({ type: 'meta', roomId, speakers: [], mode, thinkingTier });
     onEvent({ type: 'crisis', content: crisis.content, resources: crisis.resources });
-    onEvent({ type: 'done' });
+    onEvent({ type: 'done', roundStatus: 'blocked', missingSpeakers: [] });
     return [];
   }
   if (safety.tier === 'clarify') {
     const clarify = buildClarifyResponse(safety.isFollowUp);
-    onEvent({ type: 'meta', roomId, speakers: [], mode });
+    onEvent({ type: 'meta', roomId, speakers: [], mode, thinkingTier });
     onEvent({ type: 'safety_clarify', content: clarify.content, resources: clarify.resources });
-    onEvent({ type: 'done' });
+    onEvent({ type: 'done', roundStatus: 'blocked', missingSpeakers: [] });
     return [];
   }
 
-  const { speakers, mentionedMasters, roleTags } = resolveSpeakers(message, activeMasterIds, {
-    mode,
-    history,
-    roomId,
-  });
+  let speakers: MasterId[];
+  let mentionedMasters: MasterId[];
+  let roleTags: SpeakerRoleTag[];
+
+  if (expandTurn && targetTurn?.masterId && isValidMasterId(targetTurn.masterId)) {
+    speakers = [targetTurn.masterId];
+    mentionedMasters = [];
+    roleTags = ['expand'];
+  } else if (retrySpeakerIds && retrySpeakerIds.length > 0) {
+    speakers = retrySpeakerIds.filter((id) => isValidMasterId(id)).slice(0, 5);
+    mentionedMasters = [];
+    roleTags = speakers.map((_, i) => (targetTurn || i > 0 ? 'chime' : 'lead'));
+  } else {
+    const resolved = resolveSpeakers(message, activeMasterIds, {
+      mode,
+      history,
+      roomId,
+      preferredResponderId,
+      hasTargetTurn: Boolean(targetTurn),
+    });
+    speakers = resolved.speakers;
+    mentionedMasters = resolved.mentionedMasters;
+    roleTags = resolved.roleTags;
+  }
+
   const speakerProfiles = speakers
     .map((id) => getMasterById(id))
     .filter((m): m is MasterProfile => Boolean(m));
@@ -276,6 +379,8 @@ export async function runChatRound(options: {
     speakers,
     mode,
     mentionedMasters,
+    thinkingTier,
+    expandTurn: Boolean(expandTurn),
   });
 
   const roundBudgetMs =
@@ -284,7 +389,7 @@ export async function runChatRound(options: {
 
   const results: MasterTurnResult[] = [];
 
-  if (mode === 'parallel') {
+  if (mode === 'parallel' && !expandTurn && !targetTurn) {
     const turnIds = speakerProfiles.map((m, idx) => makeTurnId(m.id, idx));
     speakerProfiles.forEach((master, idx) => {
       onEvent({
@@ -310,6 +415,9 @@ export async function runChatRound(options: {
         history,
         mode,
         roleTag: 'parallel',
+        pinnedQuotes,
+        sessionSummary,
+        thinkingTier,
         providerConfig,
         previousTurns: [],
         signal,
@@ -340,9 +448,8 @@ export async function runChatRound(options: {
     for (let i = 0; i < speakerProfiles.length; i += 1) {
       const master = speakerProfiles[i]!;
       const rawRoleTag = roleTags[i] ?? (i === 0 ? 'lead' : 'chime');
-      // If the lead speaker failed (results.length === 0), promote the chime speaker to lead so it doesn't try to quote a missing reply
       const roleTag: SpeakerRoleTag =
-        rawRoleTag === 'chime' && results.length === 0 ? 'lead' : rawRoleTag;
+        rawRoleTag === 'chime' && results.length === 0 && !targetTurn ? 'lead' : rawRoleTag;
       if (signal?.aborted) break;
 
       const remainingMs = deadline - Date.now();
@@ -363,13 +470,31 @@ export async function runChatRound(options: {
       );
 
       const prevTurn = results[results.length - 1];
-      const replyTo: ReplyQuoteRef | undefined = prevTurn
+      const effectiveTarget: TargetTurnRef | undefined = prevTurn
         ? {
-            shortName: prevTurn.shortName,
-            excerpt: makeExcerpt(prevTurn.content),
             turnId: prevTurn.turnId,
+            masterId: prevTurn.masterId,
+            shortName: prevTurn.shortName,
+            content: prevTurn.content,
+          }
+        : i === 0
+          ? targetTurn
+          : undefined;
+
+      const replyTo: ReplyQuoteRef | undefined = effectiveTarget
+        ? {
+            shortName: effectiveTarget.shortName,
+            excerpt: makeExcerpt(effectiveTarget.content),
+            turnId: effectiveTarget.turnId,
           }
         : undefined;
+
+      const stanceLabel =
+        roleTag === 'expand'
+          ? '深入展开'
+          : roleTag === 'chime' && replyTo
+            ? `回应 ${replyTo.shortName}`
+            : undefined;
 
       const turnId = makeTurnId(master.id, i);
       onEvent({
@@ -379,6 +504,7 @@ export async function runChatRound(options: {
         shortName: master.shortName,
         roleTag,
         replyTo,
+        stanceLabel,
       });
 
       const outcome = await produceSingleMasterTurn({
@@ -389,7 +515,12 @@ export async function runChatRound(options: {
         history,
         mode,
         roleTag,
+        stanceLabel,
         replyTo,
+        targetTurn: effectiveTarget,
+        pinnedQuotes,
+        sessionSummary,
+        thinkingTier,
         providerConfig,
         previousTurns: results,
         signal,
@@ -416,14 +547,15 @@ export async function runChatRound(options: {
   }
 
   if (!signal?.aborted) {
-    onEvent({ type: 'done' });
+    const { roundStatus, missingSpeakers } = computeRoundOutcome(speakers, results);
+    onEvent({ type: 'done', roundStatus, missingSpeakers });
   }
   return results;
 }
 
 /**
- * "让他们再聊一句" — continues the conversation with 2 lively back-and-forth turns
- * building directly off the latest master's statement, without re-lecturing the whole table.
+ * "让他们再聊一句" / targeted follow-up — continues the conversation with back-and-forth turns
+ * anchored directly on a specific judgment (`targetTurn` or latest master's statement).
  */
 export async function runDebateRound(options: {
   topic?: string;
@@ -432,6 +564,11 @@ export async function runDebateRound(options: {
   activeMasterIds: MasterId[];
   history: HistoryItem[];
   providerConfig: ProviderConfig;
+  thinkingTier?: ThinkingTier;
+  pinnedQuotes?: PinnedQuoteInput[];
+  targetTurn?: TargetTurnRef;
+  preferredResponderId?: MasterId;
+  sessionSummary?: string;
   onEvent: EventCallback;
   signal?: AbortSignal;
   demoDelayMs?: number;
@@ -442,6 +579,11 @@ export async function runDebateRound(options: {
     activeMasterIds,
     history,
     providerConfig,
+    thinkingTier,
+    pinnedQuotes,
+    targetTurn,
+    preferredResponderId,
+    sessionSummary,
     onEvent,
     signal,
     demoDelayMs = 120,
@@ -460,16 +602,16 @@ export async function runDebateRound(options: {
   const safety = assessSafety(lastUserMessage, history);
   if (safety.tier === 'crisis') {
     const crisis = buildCrisisResponse(safety.isFollowUp);
-    onEvent({ type: 'meta', roomId, speakers: [], mode: 'roundtable', isDebate: true });
+    onEvent({ type: 'meta', roomId, speakers: [], mode: 'roundtable', isDebate: true, thinkingTier });
     onEvent({ type: 'crisis', content: crisis.content, resources: crisis.resources });
-    onEvent({ type: 'done' });
+    onEvent({ type: 'done', roundStatus: 'blocked', missingSpeakers: [] });
     return [];
   }
   if (safety.tier === 'clarify') {
     const clarify = buildClarifyResponse(safety.isFollowUp);
-    onEvent({ type: 'meta', roomId, speakers: [], mode: 'roundtable', isDebate: true });
+    onEvent({ type: 'meta', roomId, speakers: [], mode: 'roundtable', isDebate: true, thinkingTier });
     onEvent({ type: 'safety_clarify', content: clarify.content, resources: clarify.resources });
-    onEvent({ type: 'done' });
+    onEvent({ type: 'done', roundStatus: 'blocked', missingSpeakers: [] });
     return [];
   }
 
@@ -479,13 +621,21 @@ export async function runDebateRound(options: {
       ? options.debateRound
       : 0;
 
-  // Pick a speaker DIFFERENT from the last speaker to jump in first, plus 1 contrasting chime-in
-  const candidates = selectedIds.filter((id) => id !== lastMasterEntry?.masterId);
-  const openerIdx = debateRoundIndex % Math.max(1, candidates.length);
-  const firstId = candidates[openerIdx] ?? selectedIds[0]!;
-  const secondPool = selectedIds.filter((id) => id !== firstId);
-  const secondId = secondPool[(debateRoundIndex + 1) % secondPool.length] ?? secondPool[0]!;
-  const orderedIds: MasterId[] = [firstId, secondId];
+  let orderedIds: MasterId[];
+  if (preferredResponderId && isValidMasterId(preferredResponderId) && targetTurn) {
+    // Explicit "请某位回应这一句" in debate mode: 1 crisp focused response
+    orderedIds = [preferredResponderId];
+  } else {
+    const avoidId = targetTurn?.masterId ?? lastMasterEntry?.masterId;
+    const candidates = selectedIds.filter((id) => id !== avoidId);
+    const firstId =
+      preferredResponderId && isValidMasterId(preferredResponderId) && selectedIds.includes(preferredResponderId)
+        ? preferredResponderId
+        : candidates[debateRoundIndex % Math.max(1, candidates.length)] ?? selectedIds[0]!;
+    const secondPool = selectedIds.filter((id) => id !== firstId);
+    const secondId = secondPool[(debateRoundIndex + 1) % secondPool.length] ?? secondPool[0]!;
+    orderedIds = [firstId, secondId];
+  }
 
   const speakerProfiles = orderedIds
     .map((id) => getMasterById(id))
@@ -493,9 +643,11 @@ export async function runDebateRound(options: {
 
   onEvent({
     type: 'meta',
+    roomId,
     speakers: orderedIds,
     mode: 'roundtable',
     isDebate: true,
+    thinkingTier,
   });
 
   const roundBudgetMs =
@@ -505,7 +657,7 @@ export async function runDebateRound(options: {
   const results: MasterTurnResult[] = [];
   for (let i = 0; i < speakerProfiles.length; i += 1) {
     const master = speakerProfiles[i]!;
-    const roleTag: SpeakerRoleTag = i === 0 ? 'lead' : 'chime';
+    const roleTag: SpeakerRoleTag = i === 0 && !targetTurn ? 'lead' : 'chime';
     if (signal?.aborted) break;
 
     const remainingMs = deadline - Date.now();
@@ -525,26 +677,36 @@ export async function runDebateRound(options: {
       Math.max(4_000, Math.floor((remainingMs - 1_000) / remainingSpeakers)),
     );
 
-    const quoteSource =
-      results[results.length - 1] ??
-      (lastMasterEntry
+    const quoteSource: TargetTurnRef | undefined =
+      results[results.length - 1]
         ? {
-            shortName:
-              lastMasterEntry.masterName ??
-              getMasterById(lastMasterEntry.masterId ?? '')?.shortName ??
-              '上一位',
-            content: lastMasterEntry.content,
-            turnId: lastMasterEntry.turnId,
+            turnId: results[results.length - 1]!.turnId,
+            masterId: results[results.length - 1]!.masterId,
+            shortName: results[results.length - 1]!.shortName,
+            content: results[results.length - 1]!.content,
           }
-        : undefined);
+        : targetTurn ??
+          (lastMasterEntry
+            ? {
+                turnId: lastMasterEntry.turnId ?? '',
+                masterId: lastMasterEntry.masterId,
+                shortName:
+                  lastMasterEntry.masterName ??
+                  getMasterById(lastMasterEntry.masterId ?? '')?.shortName ??
+                  '上一位',
+                content: lastMasterEntry.content,
+              }
+            : undefined);
 
     const replyTo: ReplyQuoteRef | undefined = quoteSource
       ? {
           shortName: quoteSource.shortName,
           excerpt: makeExcerpt(quoteSource.content),
-          turnId: quoteSource.turnId,
+          turnId: quoteSource.turnId || undefined,
         }
       : undefined;
+
+    const stanceLabel = replyTo ? `回应 ${replyTo.shortName}` : undefined;
 
     const turnId = makeTurnId(master.id, i);
     onEvent({
@@ -554,6 +716,7 @@ export async function runDebateRound(options: {
       shortName: master.shortName,
       roleTag,
       replyTo,
+      stanceLabel,
     });
 
     const outcome = await produceSingleMasterTurn({
@@ -564,7 +727,12 @@ export async function runDebateRound(options: {
       history,
       mode: 'roundtable',
       roleTag,
+      stanceLabel,
       replyTo,
+      targetTurn: quoteSource,
+      pinnedQuotes,
+      sessionSummary,
+      thinkingTier,
       providerConfig,
       previousTurns: results,
       isDebate: true,
@@ -592,7 +760,8 @@ export async function runDebateRound(options: {
   }
 
   if (!signal?.aborted) {
-    onEvent({ type: 'done' });
+    const { roundStatus, missingSpeakers } = computeRoundOutcome(orderedIds, results);
+    onEvent({ type: 'done', roundStatus, missingSpeakers });
   }
   return results;
 }

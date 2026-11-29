@@ -1,0 +1,217 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   Longtable V2 Unified Editorial Salon Tokens
+   Theme 1 (Default): 暖纸白昼 (Warm Archival Paper — #F6F2EA + Ink + Copper)
+   Theme 2 (Optional): 维也纳暗夜 (Vienna Candlelit Salon — #12110F + Gold)
+   ========================================================================== */
+:root,
+:root[data-theme='paper'] {
+  --canvas: #f6f2ea;
+  --canvas-bg: radial-gradient(circle at 50% 0%, #faf7f0 0%, #f6f2ea 58%);
+  --sidebar: #efe9dd;
+  --surface: #fcf9f3;
+  --surface-muted: #ebe4d6;
+  --surface-hover: rgba(36, 33, 29, 0.048);
+  --user-block: #ebe3d5;
+  --user-block-border: rgba(36, 33, 29, 0.08);
+  --topbar-bg: rgba(246, 242, 234, 0.86);
+  --popover-bg: rgba(252, 249, 243, 0.96);
+  --composer-fade: linear-gradient(180deg, rgba(246, 242, 234, 0) 0%, rgba(246, 242, 234, 0.94) 28%, #f6f2ea 100%);
+  --ink: #24211d;
+  --ink-muted: #655d53;
+  --ink-dim: #8f8578;
+  --accent: #9a5d32;
+  --accent-strong: #7e4823;
+  --accent-soft: rgba(154, 93, 50, 0.1);
+  --accent-border: rgba(154, 93, 50, 0.3);
+  --accent-contrast: #fcf9f3;
+  --border: rgba(36, 33, 29, 0.09);
+  --border-strong: rgba(36, 33, 29, 0.17);
+  --quote-bg: rgba(36, 33, 29, 0.036);
+  --quote-hover: rgba(154, 93, 50, 0.08);
+  --highlight-flash: rgba(154, 93, 50, 0.14);
+  --live: #2f7a47;
+  --live-soft: rgba(47, 122, 71, 0.1);
+  --danger: #b53a2e;
+  --danger-bg: rgba(181, 58, 46, 0.08);
+  --danger-border: rgba(181, 58, 46, 0.28);
+  --warn: #8c5a13;
+  --warn-bg: rgba(184, 126, 26, 0.1);
+  --warn-border: rgba(184, 126, 26, 0.32);
+  --overlay: rgba(26, 23, 19, 0.34);
+  --shadow-card: 0 1px 3px rgba(36, 33, 29, 0.06), 0 0 0 0.5px rgba(36, 33, 29, 0.06);
+  --shadow-float: 0 14px 36px -12px rgba(36, 33, 29, 0.14), 0 2px 6px rgba(36, 33, 29, 0.05);
+  --portrait-ring: 0 0 0 1px rgba(36, 33, 29, 0.12), 0 10px 26px -10px rgba(36, 33, 29, 0.22);
+  --font-serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+  color-scheme: light;
+}
+
+:root[data-theme='vienna'] {
+  --canvas: #12110f;
+  --canvas-bg: radial-gradient(circle at 50% -12%, #221c16 0%, #141210 44%, #12110f 100%);
+  --sidebar: #181613;
+  --surface: #1d1a16;
+  --surface-muted: #26211c;
+  --surface-hover: rgba(244, 234, 218, 0.055);
+  --user-block: #262019;
+  --user-block-border: rgba(207, 169, 108, 0.24);
+  --topbar-bg: rgba(18, 17, 15, 0.86);
+  --popover-bg: rgba(29, 26, 22, 0.96);
+  --composer-fade: linear-gradient(180deg, rgba(18, 17, 15, 0) 0%, rgba(18, 17, 15, 0.94) 28%, #12110f 100%);
+  --ink: #f1ebe0;
+  --ink-muted: #b0a492;
+  --ink-dim: #7f7465;
+  --accent: #cfa96c;
+  --accent-strong: #e2c28b;
+  --accent-soft: rgba(207, 169, 108, 0.14);
+  --accent-border: rgba(207, 169, 108, 0.36);
+  --accent-contrast: #161310;
+  --border: rgba(235, 223, 204, 0.1);
+  --border-strong: rgba(235, 223, 204, 0.2);
+  --quote-bg: rgba(255, 248, 235, 0.04);
+  --quote-hover: rgba(207, 169, 108, 0.11);
+  --highlight-flash: rgba(207, 169, 108, 0.18);
+  --live: #7ec48c;
+  --live-soft: rgba(126, 196, 140, 0.12);
+  --danger: #e4867a;
+  --danger-bg: rgba(217, 120, 108, 0.12);
+  --danger-border: rgba(217, 120, 108, 0.38);
+  --warn: #ecc582;
+  --warn-bg: rgba(207, 169, 108, 0.12);
+  --warn-border: rgba(207, 169, 108, 0.38);
+  --overlay: rgba(0, 0, 0, 0.65);
+  --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(235, 223, 204, 0.08);
+  --shadow-float: 0 18px 44px -12px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(235, 223, 204, 0.1);
+  --portrait-ring: 0 0 0 1.5px rgba(207, 169, 108, 0.36), 0 14px 32px -10px rgba(0, 0, 0, 0.7);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: var(--canvas-bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.7;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Subtle horizontal edge-fade mask inspired by React Bits Gradual Blur */
+.rail-fade-mask {
+  mask-image: linear-gradient(to right, transparent 0%, black 18px, black calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 18px, black calc(100% - 18px), transparent 100%);
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+/* Pulse dots for subtle thinking state */
+@keyframes salonPulse {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  40% {
+    opacity: 0.95;
+    transform: scale(1.06);
+  }
+}
+
+.thinking-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: salonPulse 1.15s infinite ease-in-out;
+}
+
+.thinking-dot:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.thinking-dot:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+/* Highlight flash on quote jump */
+@keyframes turnHighlightFlash {
+  0% {
+    background-color: var(--highlight-flash);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.turn-flash {
+  animation: turnHighlightFlash 750ms ease-out;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .backdrop-blur-md,
+  .backdrop-blur-lg,
+  .backdrop-blur-xl {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
