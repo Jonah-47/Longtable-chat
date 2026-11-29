@@ -1,8 +1,8 @@
 {
-  "name": "psych-masters-chat",
-  "version": "1.0.0",
+  "name": "longtable-chat",
+  "version": "2.0.0",
   "private": true,
-  "description": "Multi-psychologist roundtable chat web app and Agent Skill (Freud, Jung, Adler, Rogers, Frankl)",
+  "description": "长桌 Longtable — Multi-domain historical thinkers & writers roundtable chat (Psychology, Philosophy, Literature & Crossover)",
   "type": "module",
   "scripts": {
     "dev": "tsx src/server.ts",

@@ -25,6 +25,9 @@ const MIME_TYPES: Record<string, string> = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.ico': 'image/x-icon',
 };
 
@@ -85,10 +88,14 @@ function serveStaticFile(reqPath: string, res: http.ServerResponse): void {
   const ext = path.extname(targetPath).toLowerCase();
   const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
   const content = fs.readFileSync(targetPath);
-  res.writeHead(200, {
+  const headers: Record<string, string> = {
     'Content-Type': contentType,
     'X-Content-Type-Options': 'nosniff',
-  });
+  };
+  if (decodedPath.startsWith('/avatars/')) {
+    headers['Cache-Control'] = 'public, max-age=31536000, immutable';
+  }
+  res.writeHead(200, headers);
   res.end(content);
 }
 
@@ -144,7 +151,7 @@ if (isDirectExecution) {
   const server = createAppServer();
 
   server.listen(port, host, () => {
-    console.log(`心理学大师圆桌沙龙已启动：http://${host}:${port}`);
+    console.log(`长桌 · Longtable 已启动：http://${host}:${port}`);
   });
 
   const shutdown = () => {

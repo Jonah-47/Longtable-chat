@@ -10,9 +10,9 @@ import {
 } from './personas.js';
 import { generateWithProvider } from './providers.js';
 import {
+  assessSafety,
+  buildClarifyResponse,
   buildCrisisResponse,
-  detectCrisisLanguage,
-  isConversationPausedForCrisis,
 } from './safety.js';
 import type {
   ChatMode,
@@ -22,6 +22,7 @@ import type {
   MasterTurnResult,
   ProviderConfig,
   ReplyQuoteRef,
+  RoomId,
   SpeakerRoleTag,
   StreamEvent,
 } from './types.js';
@@ -149,8 +150,11 @@ async function produceSingleMasterTurn(options: {
         masterName: master.name,
         shortName: master.shortName,
         school: master.school,
+        domain: master.domain,
+        livingAuthor: master.livingAuthor,
         accentColor: master.accentColor,
         monogram: master.monogram,
+        avatar: master.avatar,
         content,
         respondingTo,
         replyTo,
@@ -199,8 +203,11 @@ async function produceSingleMasterTurn(options: {
         masterName: master.name,
         shortName: master.shortName,
         school: master.school,
+        domain: master.domain,
+        livingAuthor: master.livingAuthor,
         accentColor: master.accentColor,
         monogram: master.monogram,
+        avatar: master.avatar,
         content,
         respondingTo,
         replyTo,
@@ -216,6 +223,7 @@ async function produceSingleMasterTurn(options: {
 
 export async function runChatRound(options: {
   message: string;
+  roomId?: RoomId;
   activeMasterIds: MasterId[];
   mode: ChatMode;
   history: HistoryItem[];
@@ -225,14 +233,30 @@ export async function runChatRound(options: {
   demoDelayMs?: number;
   roundBudgetMs?: number;
 }): Promise<MasterTurnResult[]> {
-  const { message, activeMasterIds, mode, history, providerConfig, onEvent, signal, demoDelayMs = 120 } =
-    options;
+  const {
+    message,
+    roomId = 'psychology',
+    activeMasterIds,
+    mode,
+    history,
+    providerConfig,
+    onEvent,
+    signal,
+    demoDelayMs = 120,
+  } = options;
 
-  const isDirectCrisis = detectCrisisLanguage(message);
-  if (isConversationPausedForCrisis(message, history)) {
-    const crisis = buildCrisisResponse(!isDirectCrisis);
-    onEvent({ type: 'meta', speakers: [], mode });
+  const safety = assessSafety(message, history);
+  if (safety.tier === 'crisis') {
+    const crisis = buildCrisisResponse(safety.isFollowUp);
+    onEvent({ type: 'meta', roomId, speakers: [], mode });
     onEvent({ type: 'crisis', content: crisis.content, resources: crisis.resources });
+    onEvent({ type: 'done' });
+    return [];
+  }
+  if (safety.tier === 'clarify') {
+    const clarify = buildClarifyResponse(safety.isFollowUp);
+    onEvent({ type: 'meta', roomId, speakers: [], mode });
+    onEvent({ type: 'safety_clarify', content: clarify.content, resources: clarify.resources });
     onEvent({ type: 'done' });
     return [];
   }
@@ -240,6 +264,7 @@ export async function runChatRound(options: {
   const { speakers, mentionedMasters, roleTags } = resolveSpeakers(message, activeMasterIds, {
     mode,
     history,
+    roomId,
   });
   const speakerProfiles = speakers
     .map((id) => getMasterById(id))
@@ -247,6 +272,7 @@ export async function runChatRound(options: {
 
   onEvent({
     type: 'meta',
+    roomId,
     speakers,
     mode,
     mentionedMasters,
@@ -401,6 +427,7 @@ export async function runChatRound(options: {
  */
 export async function runDebateRound(options: {
   topic?: string;
+  roomId?: RoomId;
   debateRound?: number;
   activeMasterIds: MasterId[];
   history: HistoryItem[];
@@ -410,22 +437,38 @@ export async function runDebateRound(options: {
   demoDelayMs?: number;
   roundBudgetMs?: number;
 }): Promise<MasterTurnResult[]> {
-  const { activeMasterIds, history, providerConfig, onEvent, signal, demoDelayMs = 120 } = options;
+  const {
+    roomId = 'psychology',
+    activeMasterIds,
+    history,
+    providerConfig,
+    onEvent,
+    signal,
+    demoDelayMs = 120,
+  } = options;
 
   const validIds = activeMasterIds.filter(
     (id, idx, arr) => isValidMasterId(id) && arr.indexOf(id) === idx,
   );
-  const selectedIds = validIds.length >= 2 ? validIds : getDefaultActiveMasterIds();
+  const selectedIds = validIds.length >= 2 ? validIds : getDefaultActiveMasterIds(roomId);
 
   const lastUserMessage =
     options.topic?.trim() ||
     [...history].reverse().find((h) => h.role === 'user')?.content ||
     '刚才聊的话题';
 
-  if (isConversationPausedForCrisis(lastUserMessage, history)) {
-    const crisis = buildCrisisResponse(!detectCrisisLanguage(lastUserMessage));
-    onEvent({ type: 'meta', speakers: [], mode: 'roundtable', isDebate: true });
+  const safety = assessSafety(lastUserMessage, history);
+  if (safety.tier === 'crisis') {
+    const crisis = buildCrisisResponse(safety.isFollowUp);
+    onEvent({ type: 'meta', roomId, speakers: [], mode: 'roundtable', isDebate: true });
     onEvent({ type: 'crisis', content: crisis.content, resources: crisis.resources });
+    onEvent({ type: 'done' });
+    return [];
+  }
+  if (safety.tier === 'clarify') {
+    const clarify = buildClarifyResponse(safety.isFollowUp);
+    onEvent({ type: 'meta', roomId, speakers: [], mode: 'roundtable', isDebate: true });
+    onEvent({ type: 'safety_clarify', content: clarify.content, resources: clarify.resources });
     onEvent({ type: 'done' });
     return [];
   }

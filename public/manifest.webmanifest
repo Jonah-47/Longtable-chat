@@ -1,11 +1,11 @@
 {
-  "name": "维也纳圆桌 · 心理学大师多人沙龙",
-  "short_name": "维也纳圆桌",
-  "description": "与弗洛伊德、荣格、阿德勒、罗杰斯、弗兰克尔同屏圆桌对话的心理学沙龙工具",
+  "name": "长桌 · Longtable",
+  "short_name": "长桌",
+  "description": "与心理学、哲学与文学历史人物同席的实时圆桌对话应用",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#11100f",
-  "theme_color": "#11100f",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "lang": "zh-CN",
   "icons": [
     {

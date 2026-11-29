@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import {
   getDefaultActiveMasterIds,
   getMasters,
+  getRooms,
   parseMentionedMasters,
   resolveSpeakers,
 } from '../src/personas.js';
@@ -34,16 +35,24 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 
-test('loads 5 psychology masters with Freud, Jung, Adler active by default', () => {
+test('loads 40 multi-domain figures and 4 Longtable rooms with correct default lineups', () => {
   const masters = getMasters();
-  assert.equal(masters.length, 5);
-  assert.deepEqual(getDefaultActiveMasterIds(), ['freud', 'jung', 'adler']);
+  const rooms = getRooms();
+  assert.equal(masters.length, 40);
+  assert.equal(masters.filter((m) => m.domain === 'psychology').length, 10);
+  assert.equal(masters.filter((m) => m.domain === 'philosophy').length, 11);
+  assert.equal(masters.filter((m) => m.domain === 'literature').length, 19);
+  assert.equal(rooms.length, 4);
+  assert.deepEqual(getDefaultActiveMasterIds('psychology'), ['freud', 'jung', 'adler']);
+  assert.deepEqual(getDefaultActiveMasterIds('philosophy'), ['nietzsche', 'sartre', 'camus']);
+  assert.deepEqual(getDefaultActiveMasterIds('literature'), ['tolstoy', 'tagore', 'dostoevsky']);
+  assert.deepEqual(getDefaultActiveMasterIds('crossover'), ['freud', 'camus', 'kafka']);
 });
 
-test('parses Chinese and English @mentions without false-matching emails', () => {
+test('parses Chinese and English @mentions across all 40 figures without false-matching emails', () => {
   assert.deepEqual(parseMentionedMasters('@弗洛伊德 你怎么看这个梦？'), ['freud']);
   assert.deepEqual(parseMentionedMasters('请 @Jung 和 @阿德勒 聊聊拖延'), ['jung', 'adler']);
-  assert.deepEqual(parseMentionedMasters('@罗杰斯 @弗兰克尔 帮我看看'), ['rogers', 'frankl']);
+  assert.deepEqual(parseMentionedMasters('@加缪 @村上春树 @王阳明 怎么看孤独'), ['camus', 'murakami', 'wang_yangming']);
   assert.deepEqual(parseMentionedMasters('我的邮箱是 freud@example.com 请帮我分析'), []);
 });
 
@@ -370,10 +379,12 @@ test('HTTP server serves masters, favicon, clean 413 on oversized body, streams 
     const mastersRes = await fetch(`${baseUrl}/api/masters`);
     assert.equal(mastersRes.status, 200);
     const mastersData = (await mastersRes.json()) as {
+      rooms: unknown[];
       masters: unknown[];
       config: Record<string, unknown>;
     };
-    assert.equal(mastersData.masters.length, 5);
+    assert.equal(mastersData.rooms.length, 4);
+    assert.equal(mastersData.masters.length, 40);
     assert.equal(typeof mastersData.config.hasServerGeminiKey, 'boolean');
     assert.equal('geminiApiKey' in mastersData.config, false);
 

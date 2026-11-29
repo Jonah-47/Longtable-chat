@@ -8,7 +8,13 @@ import {
   type MemoryRateLimiter,
   verifyAccessPasscode,
 } from './guardrails.js';
-import { getDefaultActiveMasterIds, getMasters, isValidMasterId } from './personas.js';
+import {
+  getDefaultActiveMasterIds,
+  getMasters,
+  getRooms,
+  isValidMasterId,
+  isValidRoomId,
+} from './personas.js';
 import {
   getDefaultGeminiModel,
   getDefaultOpenAiBaseUrl,
@@ -17,8 +23,8 @@ import {
   validateOpenAiBaseUrl,
 } from './providers.js';
 import { runChatRound, runDebateRound } from './roundtable.js';
-import { detectCrisisLanguage, NON_CLINICAL_DISCLAIMER } from './safety.js';
-import type { ChatMode, HistoryItem, MasterId, ProviderKind, StreamEvent } from './types.js';
+import { classifySingleMessage, NON_CLINICAL_DISCLAIMER } from './safety.js';
+import type { ChatMode, HistoryItem, MasterId, ProviderKind, RoomId, StreamEvent } from './types.js';
 
 export const MAX_BODY_BYTES = 100 * 1024;
 const MAX_MESSAGE_CHARS = 4000;
@@ -168,7 +174,7 @@ function sanitizeHistory(raw: unknown): HistoryItem[] {
       sawPriorCrisis = true;
       break;
     }
-    if (rec.role === 'user' && typeof rec.content === 'string' && detectCrisisLanguage(rec.content)) {
+    if (rec.role === 'user' && typeof rec.content === 'string' && classifySingleMessage(rec.content) === 'crisis') {
       sawPriorCrisis = true;
       break;
     }
@@ -179,7 +185,10 @@ function sanitizeHistory(raw: unknown): HistoryItem[] {
     if (!entry || typeof entry !== 'object') continue;
     const record = entry as Record<string, unknown>;
     const role =
-      record.role === 'user' || record.role === 'master' || record.role === 'crisis'
+      record.role === 'user' ||
+      record.role === 'master' ||
+      record.role === 'crisis' ||
+      record.role === 'clarify'
         ? record.role
         : null;
     const content = typeof record.content === 'string' ? record.content.trim().slice(0, 2000) : '';
@@ -200,15 +209,19 @@ function sanitizeHistory(raw: unknown): HistoryItem[] {
   return items;
 }
 
-function sanitizeMasterIds(raw: unknown): MasterId[] {
-  if (!Array.isArray(raw)) return getDefaultActiveMasterIds();
+function sanitizeRoomId(raw: unknown): RoomId {
+  return typeof raw === 'string' && isValidRoomId(raw) ? raw : 'psychology';
+}
+
+function sanitizeMasterIds(raw: unknown, roomId: RoomId): MasterId[] {
+  if (!Array.isArray(raw)) return getDefaultActiveMasterIds(roomId);
   const valid: MasterId[] = [];
   for (const id of raw) {
     if (typeof id === 'string' && isValidMasterId(id) && !valid.includes(id)) {
       valid.push(id);
     }
   }
-  return valid.length > 0 ? valid : getDefaultActiveMasterIds();
+  return valid.length > 0 ? valid.slice(0, 5) : getDefaultActiveMasterIds(roomId);
 }
 
 function sanitizeProvider(raw: unknown): ProviderKind {
@@ -274,6 +287,7 @@ export function handleMasters(req: http.IncomingMessage, res: http.ServerRespons
     return;
   }
   sendJson(res, 200, {
+    rooms: getRooms(),
     masters: getMasters(),
     config: {
       hasServerGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
@@ -335,7 +349,8 @@ async function handleRoundtableEndpoint(
     }
   }
 
-  const activeMasterIds = sanitizeMasterIds(body.activeMasterIds);
+  const roomId = sanitizeRoomId(body.roomId);
+  const activeMasterIds = sanitizeMasterIds(body.activeMasterIds, roomId);
   const history = sanitizeHistory(body.history);
   const demoDelayMs = options?.demoDelayMs ?? 180;
 
@@ -371,6 +386,7 @@ async function handleRoundtableEndpoint(
     try {
       await runChatRound({
         message,
+        roomId,
         activeMasterIds,
         mode,
         history,
@@ -424,6 +440,7 @@ async function handleRoundtableEndpoint(
   try {
     await runDebateRound({
       topic,
+      roomId,
       debateRound,
       activeMasterIds,
       history,

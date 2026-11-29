@@ -1,0 +1,89 @@
+[
+  {
+    "id": "psychology",
+    "name": "心理学桌",
+    "englishName": "Psychology",
+    "subtitle": "情绪、关系与自我觉察",
+    "description": "弗洛伊德、荣格、阿德勒默认在席，共 10 位不同学派心理学家可随时入座。聊聊反复卡住你的习惯、关系与内心拉扯。",
+    "domain": "psychology",
+    "defaultMasterIds": ["freud", "jung", "adler"],
+    "starterPrompts": [
+      "凌晨两点明明困得要死，就是舍不得放下手机。",
+      "开会轮到我发言就想装没听见，散会又后悔。",
+      "别人让我帮忙我总不好意思拒绝，答应完又憋屈。"
+    ],
+    "disclaimer": "本桌基于心理学家公开理论进行 AI 模拟对话，仅用于思想交流与自我觉察，不替代临床心理诊断、医疗建议或危机干预。"
+  },
+  {
+    "id": "philosophy",
+    "name": "哲学桌",
+    "englishName": "Philosophy",
+    "subtitle": "自由、价值与存在之问",
+    "description": "尼采、萨特、加缪默认在席，共 11 位东西方哲学家同桌思辨。围绕选择、荒诞、理性与生活尺度展开直接交锋。",
+    "domain": "philosophy",
+    "defaultMasterIds": ["nietzsche", "sartre", "camus"],
+    "starterPrompts": [
+      "我过着别人眼里很体面的生活，却常常觉得心里是空的。",
+      "加缪为什么在《西西弗神话》里说荒诞不是逃避的理由？",
+      "如果我们明知很多标准都是社会定出来的，还该怎么认真生活？"
+    ],
+    "disclaimer": "本桌基于哲学家公开著作与思想脉络进行 AI 模拟对话，聚焦文本、概念与思辨；如涉及现实危机或自伤念头，系统将暂停角色并提供真人支持热线。"
+  },
+  {
+    "id": "literature",
+    "name": "文学桌",
+    "englishName": "Literature",
+    "subtitle": "作品、命运与人间微光",
+    "description": "托尔斯泰、泰戈尔、陀思妥耶夫斯基默认在席，共 19 位中外与日本文豪诗人可随时入座。聊书、聊人物，也聊你此刻的感受。",
+    "domain": "literature",
+    "defaultMasterIds": ["tolstoy", "tagore", "dostoevsky"],
+    "starterPrompts": [
+      "最近读完一本书后，忽然觉得自己一直活在惯性里。",
+      "为什么我们越长大，反而越难坦诚地说出自己真正想要什么？",
+      "聊一聊《长日将尽》或《人间失格》里那种克制又孤独的感觉。"
+    ],
+    "disclaimer": "本桌为基于公开作品风格的 AI 文学模拟对话（含在世作家亦非本人发言），重在阅读共鸣与审美感受；原句仅在可核对出处时标作引用。"
+  },
+  {
+    "id": "crossover",
+    "name": "跨界圆桌",
+    "englishName": "Crossover",
+    "subtitle": "40 位人物自由混搭同席",
+    "description": "打破学科与时代边界：让弗洛伊德遇上卡夫卡，让加缪对话弗兰克尔，或从 40 位心理学家、哲学家与作家中自由挑 2–5 位同桌对谈。",
+    "domain": "crossover",
+    "defaultMasterIds": ["freud", "camus", "kafka"],
+    "presets": [
+      {
+        "id": "absurd-psyche",
+        "label": "潜意识与荒诞",
+        "masterIds": ["freud", "camus", "kafka"]
+      },
+      {
+        "id": "freedom-self",
+        "label": "自由与独立自我",
+        "masterIds": ["sartre", "beauvoir", "woolf", "horney"]
+      },
+      {
+        "id": "meaning-conscience",
+        "label": "意义、苦难与良知",
+        "masterIds": ["frankl", "tolstoy", "nietzsche"]
+      },
+      {
+        "id": "east-west-stillness",
+        "label": "松弛与东方留白",
+        "masterIds": ["zhuangzi", "tagore", "kawabata", "jung"]
+      },
+      {
+        "id": "modern-solitude",
+        "label": "现代人的孤独",
+        "masterIds": ["fromm", "murakami", "ishiguro"]
+      }
+    ],
+    "starterPrompts": [
+      "如果人生没有标准答案，我们该靠什么判断自己有没有白活？",
+      "现代人的孤独，是因为缺少理解，还是因为太害怕被真正看见？",
+      "面对一份体面却越来越消耗自己的生活，该顺应还是转身离开？"
+    ],
+    "disclaimer": "本桌为跨学科 AI 模拟对话（含在世作家亦非本人发言），仅供思想碰撞与自我反思，不替代专业心理咨询、医疗或法律建议。"
+  }
+]

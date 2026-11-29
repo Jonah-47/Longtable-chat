@@ -1,8 +1,13 @@
 import dns from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
+import { Readable } from 'node:stream';
 import { GoogleGenAI } from '@google/genai';
 import { isPublicDeployment } from './guardrails.js';
 import type { ProviderConfig } from './types.js';
+
+export type ResolvedAddress = { address: string; family: number };
 
 const DEPRECATED_GEMINI_PREFIXES = ['gemini-1.5-', 'gemini-2.0-', 'gemini-2.5-'];
 const GEMINI_TRANSIENT_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
@@ -206,7 +211,7 @@ export function validateOpenAiBaseUrl(rawUrl?: string, options?: { publicMode?: 
 export async function assertResolvedHostIsSafe(
   resolvedUrl: string,
   options?: { publicMode?: boolean; dnsLookup?: DnsLookupFn; signal?: AbortSignal },
-): Promise<void> {
+): Promise<ResolvedAddress[]> {
   if (options?.signal?.aborted) {
     throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
   }
@@ -215,20 +220,21 @@ export async function assertResolvedHostIsSafe(
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
 
   if (!publicMode && isLocalLoopbackHost(host)) {
-    return;
+    return [];
   }
 
-  if (net.isIP(host) !== 0) {
+  const ipFamily = net.isIP(host);
+  if (ipFamily !== 0) {
     if (isNonPublicIp(host)) {
       throw new Error('出于安全限制，目标 IP 属于非公网地址，已拒绝连接。');
     }
-    return;
+    return [{ address: host, family: ipFamily }];
   }
 
   const lookupFn: DnsLookupFn =
     options?.dnsLookup ?? ((h) => dns.lookup(h, { all: true, verbatim: true }));
 
-  let addresses: Array<{ address: string; family: number }>;
+  let addresses: ResolvedAddress[];
   try {
     const lookupPromise = lookupFn(host);
     if (options?.signal) {
@@ -270,6 +276,106 @@ export async function assertResolvedHostIsSafe(
       throw new Error('出于安全限制，目标域名解析到了内网或保留地址，已拒绝连接。');
     }
   }
+
+  return addresses;
+}
+
+/**
+ * Performs an HTTP(S) POST strictly pinned to the validated DNS addresses so a second OS DNS lookup
+ * cannot DNS-rebind to a private/loopback IP between validation and socket connect.
+ */
+export function createPinnedLookup(pinnedAddresses: ResolvedAddress[]) {
+  return (
+    _hostname: string,
+    optionsOrCb: unknown,
+    maybeCb?: (err: NodeJS.ErrnoException | null, address: string | ResolvedAddress[], family?: number) => void,
+  ) => {
+    const cb = (typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb) as (
+      err: NodeJS.ErrnoException | null,
+      address: string | ResolvedAddress[],
+      family?: number,
+    ) => void;
+    const opts = typeof optionsOrCb === 'object' && optionsOrCb !== null ? (optionsOrCb as { all?: boolean }) : {};
+    const first = pinnedAddresses[0];
+    if (!first) {
+      cb(new Error('No validated addresses available'), '');
+      return;
+    }
+    if (opts.all) {
+      cb(null, pinnedAddresses);
+    } else {
+      cb(null, first.address, first.family);
+    }
+  };
+}
+
+async function pinnedNodePost(
+  endpoint: string,
+  options: {
+    headers: Record<string, string>;
+    body: string;
+    signal?: AbortSignal;
+    pinnedAddresses: ResolvedAddress[];
+  },
+): Promise<Response> {
+  const parsed = new URL(endpoint);
+  const isHttps = parsed.protocol === 'https:';
+  const mod = isHttps ? https : http;
+
+  return new Promise<Response>((resolve, reject) => {
+    if (options.signal?.aborted) {
+      reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      return;
+    }
+
+    const req = mod.request(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port ? Number(parsed.port) : isHttps ? 443 : 80,
+        path: `${parsed.pathname}${parsed.search}`,
+        method: 'POST',
+        headers: {
+          ...options.headers,
+          Host: parsed.host,
+          'Content-Length': String(Buffer.byteLength(options.body)),
+        },
+        lookup: createPinnedLookup(options.pinnedAddresses) as unknown as http.RequestOptions['lookup'],
+        ...(isHttps ? { servername: parsed.hostname, rejectUnauthorized: true } : {}),
+      },
+      (res) => {
+        const status = res.statusCode ?? 500;
+        // Mirror fetch redirect: 'error'
+        if (status >= 300 && status < 400) {
+          res.resume();
+          reject(new Error('redirect'));
+          return;
+        }
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (Array.isArray(v)) {
+            for (const item of v) headers.append(k, item);
+          } else if (v !== undefined) {
+            headers.set(k, v);
+          }
+        }
+        const webStream = Readable.toWeb(res) as ReadableStream<Uint8Array>;
+        resolve(new Response(webStream, { status, headers }));
+      },
+    );
+
+    const onAbort = () => {
+      req.destroy(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    };
+    options.signal?.addEventListener('abort', onAbort, { once: true });
+
+    req.on('error', (err) => {
+      options.signal?.removeEventListener('abort', onAbort);
+      reject(err);
+    });
+
+    req.end(options.body);
+  });
 }
 
 export function resolveOpenAiApiKey(options: {
@@ -561,7 +667,7 @@ export async function generateWithProvider(options: {
       : timeoutController.signal;
 
     try {
-      await assertResolvedHostIsSafe(baseUrl, {
+      const pinnedAddresses = await assertResolvedHostIsSafe(baseUrl, {
         dnsLookup: options.dnsLookup,
         signal: combinedSignal,
       });
@@ -590,22 +696,32 @@ export async function generateWithProvider(options: {
         headers.Authorization = `Bearer ${apiKey}`;
       }
 
-      const response = await fetchFn(endpoint, {
-        method: 'POST',
-        headers,
-        redirect: 'error',
-        signal: combinedSignal,
-        body: JSON.stringify({
-          model,
-          temperature: 0.9,
-          max_tokens: maxOutputTokens,
-          stream: Boolean(onDelta),
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
+      const payloadBody = JSON.stringify({
+        model,
+        temperature: 0.9,
+        max_tokens: maxOutputTokens,
+        stream: Boolean(onDelta),
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
       });
+
+      const response =
+        !options.fetchImpl && pinnedAddresses.length > 0
+          ? await pinnedNodePost(endpoint, {
+              headers,
+              body: payloadBody,
+              signal: combinedSignal,
+              pinnedAddresses,
+            })
+          : await fetchFn(endpoint, {
+              method: 'POST',
+              headers,
+              redirect: 'error',
+              signal: combinedSignal,
+              body: payloadBody,
+            });
 
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);

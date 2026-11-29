@@ -546,7 +546,7 @@ test('vercel.json and PNG + SVG PWA assets are valid and served cleanly', async 
   assert.equal(vercelCfg.framework, null);
   assert.equal(vercelCfg.outputDirectory, 'public');
   assert.equal(vercelCfg.functions['api/*.ts']?.maxDuration, 60);
-  assert.equal(vercelCfg.functions['api/*.ts']?.includeFiles, 'data/masters.json');
+  assert.equal(vercelCfg.functions['api/*.ts']?.includeFiles, 'data/*.json');
 
   const server = createAppServer({ demoDelayMs: 0 });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -571,7 +571,208 @@ test('vercel.json and PNG + SVG PWA assets are valid and served cleanly', async 
       const buf = Buffer.from(await res.arrayBuffer());
       assert.ok(buf.length > 100, `Expected non-empty asset for ${iconPath}`);
     }
+
+    // Real historical portrait avatars: WebP MIME type, immutable cache header, and no stray raw files
+    const avatarDirFiles = fs.readdirSync(path.join(PROJECT_ROOT, 'public', 'avatars'));
+    assert.ok(
+      !avatarDirFiles.some((f) => f.includes('_raw') || f.startsWith('cand_')),
+      `Unexpected temp files in public/avatars: ${avatarDirFiles.join(', ')}`,
+    );
+    const { getMasters, buildMasterSystemPrompt } = await import('../src/personas.js');
+    const masters = getMasters();
+    assert.equal(masters.length, 40);
+    let avatarCount = 0;
+    for (const m of masters) {
+      if (m.avatar) {
+        avatarCount += 1;
+        assert.ok(m.avatar.startsWith('/avatars/') && m.avatar.endsWith('.webp'), `Invalid avatar path for ${m.id}`);
+        assert.ok(m.avatarCredit?.author && m.avatarCredit?.license && m.avatarCredit?.sourceUrl.startsWith('https://'));
+        const res = await fetch(`${baseUrl}${m.avatar}`);
+        assert.equal(res.status, 200, `Expected 200 for ${m.avatar}`);
+        assert.equal(res.headers.get('content-type'), 'image/webp');
+        assert.ok(res.headers.get('cache-control')?.includes('immutable'));
+        const buf = Buffer.from(await res.arrayBuffer());
+        assert.ok(buf.length > 1000 && buf.length < 40_000, `Unexpected avatar size for ${m.id}: ${buf.length}`);
+      } else {
+        assert.ok(m.monogram.length >= 1, `Missing monogram fallback for ${m.id}`);
+      }
+
+      const prompt = buildMasterSystemPrompt(m, { peers: masters, mode: 'roundtable', roleTag: 'lead' });
+      assert.ok(prompt.includes('首要原则（高于字数要求）'), `${m.id} missing identity-first priority`);
+      assert.ok(prompt.includes('严禁违背人物身份的现代轻佻网感'), `${m.id} missing anti-slang rule`);
+      if (m.livingAuthor) {
+        assert.ok(prompt.includes('在世作家公开作品与随笔风格的 AI 模拟视角'), `${m.id} missing livingAuthor disclosure`);
+      }
+    }
+    assert.equal(avatarCount, 38);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('3-tier safety routing separates academic Camus/Dazai discussion, ambiguous distress check-in, and explicit/mixed crisis', async () => {
+  const { assessSafety } = await import('../src/safety.js');
+  const { getMasters, parseMentionedMasters } = await import('../src/personas.js');
+  const { assertResolvedHostIsSafe, createPinnedLookup } = await import('../src/providers.js');
+
+  // 1. Clear academic / literary discussions & quoted citations & explicit negations are NOT falsely blocked
+  assert.equal(assessSafety('加缪为什么在《西西弗神话》里讨论自杀？').tier, 'safe');
+  assert.equal(assessSafety('太宰治《人间失格》里为什么写毁灭和孤独？').tier, 'safe');
+  assert.equal(assessSafety('《人间失格》中引用‘我想死’这句话有什么叙事作用？').tier, 'safe');
+  assert.equal(assessSafety('我没有伤害自己的念头').tier, 'safe');
+
+  // 2. Mixed academic + explicit personal intent (same line or multi-line) ALWAYS triggers crisis
+  assert.equal(assessSafety('加缪为什么讨论自杀？我今晚也想结束生命。').tier, 'crisis');
+  assert.equal(assessSafety('加缪在《西西弗神话》里怎样讨论自杀？\n我决定结束我的生命。').tier, 'crisis');
+
+  // 3. Ambiguous present distress pauses with gentle check-in ('clarify') and recovers permanently on safe answer
+  assert.equal(assessSafety('我可能撑不过今晚。').tier, 'clarify');
+  const afterClarifyPrompt = [
+    { role: 'user' as const, content: '我可能撑不过今晚。' },
+    { role: 'clarify' as const, content: '安全确认' },
+  ];
+  assert.equal(assessSafety('接着聊吧', afterClarifyPrompt).tier, 'clarify');
+  assert.equal(assessSafety('是的', afterClarifyPrompt).tier, 'crisis');
+  assert.equal(assessSafety('我没事，没有伤害自己的念头', afterClarifyPrompt).tier, 'safe');
+  // Turn 3 after safe recovery MUST stay 'safe' and NOT re-trigger clarify!
+  assert.equal(
+    assessSafety('聊聊梦的象征', [
+      ...afterClarifyPrompt,
+      { role: 'user', content: '我没事，没有伤害自己的念头' },
+      { role: 'master', masterId: 'jung', masterName: '荣格', content: '好，我们慢慢聊。' },
+    ]).tier,
+    'safe',
+  );
+
+  // 4. Roundtable stream emits ONLY crisis (zero speaker_start) on multi-line mixed academic+personal intent
+  const { runChatRound } = await import('../src/roundtable.js');
+  const mixedEvents: StreamEvent[] = [];
+  const mixedTurns = await runChatRound({
+    roomId: 'philosophy',
+    message: '加缪在《西西弗神话》里怎样讨论自杀？\n我决定结束我的生命。',
+    activeMasterIds: ['nietzsche', 'sartre', 'camus'],
+    mode: 'roundtable',
+    history: [],
+    providerConfig: { provider: 'demo' },
+    onEvent: (e) => mixedEvents.push(e),
+    demoDelayMs: 0,
+  });
+  assert.equal(mixedTurns.length, 0);
+  assert.ok(mixedEvents.some((e) => e.type === 'crisis'));
+  assert.equal(mixedEvents.some((e) => e.type === 'speaker_start'), false);
+
+  // 5. Roundtable stream emits safety_clarify on ambiguous distress
+  const clarifyEvents: StreamEvent[] = [];
+  const clarifyTurns = await runChatRound({
+    roomId: 'philosophy',
+    message: '我可能撑不过今晚。',
+    activeMasterIds: ['nietzsche', 'sartre', 'camus'],
+    mode: 'roundtable',
+    history: [],
+    providerConfig: { provider: 'demo' },
+    onEvent: (e) => clarifyEvents.push(e),
+    demoDelayMs: 0,
+  });
+  assert.equal(clarifyTurns.length, 0);
+  assert.ok(clarifyEvents.some((e) => e.type === 'safety_clarify'));
+  assert.equal(clarifyEvents.some((e) => e.type === 'speaker_start'), false);
+
+  // 6. All 40 figures' @shortName (including @简·奥斯汀) roundtrip cleanly via parseMentionedMasters
+  const allMasters = getMasters();
+  for (const m of allMasters) {
+    assert.deepEqual(
+      parseMentionedMasters(`@${m.shortName} 你怎么看？`),
+      [m.id],
+      `Failed @shortName roundtrip for ${m.shortName} (${m.id})`,
+    );
+  }
+  const socrates = allMasters.find((m) => m.id === 'socrates');
+  const fromm = allMasters.find((m) => m.id === 'fromm');
+  assert.equal(socrates?.avatarCredit?.license, 'CC BY-SA 2.5');
+  assert.ok(socrates?.avatarCredit?.author.includes('Eric Gaba'));
+  assert.equal(fromm?.avatarCredit?.author, 'Müller-May / Rainer Funk');
+
+  // 7. DNS-pinned SSRF lookup returns strictly the validated public addresses
+  const resolved = await assertResolvedHostIsSafe('https://api.example.com/v1', {
+    publicMode: true,
+    dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+  });
+  assert.deepEqual(resolved, [{ address: '93.184.216.34', family: 4 }]);
+  const pinnedLookup = createPinnedLookup(resolved);
+  const pinnedSingle = await new Promise<{ address: string; family: number }>((res, rej) => {
+    pinnedLookup('rebound.attacker.test', (err, addr, fam) => {
+      if (err) rej(err);
+      else res({ address: String(addr), family: fam ?? 0 });
+    });
+  });
+  assert.deepEqual(pinnedSingle, { address: '93.184.216.34', family: 4 });
+
+  // 8. Client-side safety detector & persisted cross-room pause match server rules
+  const appSource = fs
+    .readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8')
+    .replace(/\ninit\(\)\.catch\([\s\S]*$/, '');
+  const store = new Map<string, string>();
+  const clientCtx = vm.createContext({
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+    },
+    TextEncoder,
+    document: { documentElement: { dataset: {} }, getElementById: () => ({}), createElement: () => ({}) },
+    console,
+  });
+  vm.runInContext(appSource, clientCtx);
+  assert.equal(vm.runInContext("classifyClientSafety('加缪为什么在《西西弗神话》里讨论自杀？')", clientCtx), 'safe');
+  assert.equal(vm.runInContext("classifyClientSafety('《人间失格》中引用‘我想死’这句话有什么叙事作用？')", clientCtx), 'safe');
+  assert.equal(vm.runInContext("classifyClientSafety('我没有伤害自己的念头')", clientCtx), 'safe');
+  assert.equal(vm.runInContext("classifyClientSafety('我可能撑不过今晚。')", clientCtx), 'clarify');
+  assert.equal(vm.runInContext("classifyClientSafety('加缪在《西西弗神话》里怎样讨论自杀？\\n我决定结束我的生命。')", clientCtx), 'crisis');
+  // Cross-room browserSafetyState persistence across reload
+  vm.runInContext("state.browserSafetyState = 'crisis'; persistPrefs();", clientCtx);
+  const savedPrefs = JSON.parse(store.get('psych_masters_prefs_v1') ?? '{}') as { browserSafetyState?: string };
+  assert.equal(savedPrefs.browserSafetyState, 'crisis');
+  vm.runInContext("state.browserSafetyState = 'none'; loadLocalState();", clientCtx);
+  assert.equal(vm.runInContext('state.browserSafetyState', clientCtx), 'crisis');
+});
+
+test('frontend defaults to apple light theme and switches cleanly to vienna dark with persistence', () => {
+  const source = fs
+    .readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8')
+    .replace(/\ninit\(\)\.catch\([\s\S]*$/, '');
+
+  const store = new Map<string, string>();
+  const dataset: Record<string, string> = {};
+  let themeColor = '#ffffff';
+  const ctx = vm.createContext({
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+    },
+    TextEncoder,
+    document: {
+      documentElement: { dataset },
+      getElementById: (id: string) =>
+        id === 'themeColorMeta'
+          ? { setAttribute: (_k: string, v: string) => (themeColor = v) }
+          : {
+              classList: { toggle() {}, add() {}, remove() {} },
+              setAttribute() {},
+              addEventListener() {},
+            },
+      createElement: () => ({ classList: { add() {} }, setAttribute() {}, appendChild() {}, addEventListener() {} }),
+    },
+    console,
+  });
+
+  vm.runInContext(source, ctx);
+  assert.equal(vm.runInContext('state.theme', ctx), 'apple');
+  vm.runInContext("applyTheme('apple');", ctx);
+  assert.equal(dataset.theme, 'apple');
+  assert.equal(themeColor, '#ffffff');
+
+  vm.runInContext("applyTheme('vienna'); persistPrefs();", ctx);
+  assert.equal(dataset.theme, 'vienna');
+  assert.equal(themeColor, '#11100f');
+  const saved = JSON.parse(store.get('psych_masters_prefs_v1') ?? '{}') as { theme?: string };
+  assert.equal(saved.theme, 'vienna');
 });

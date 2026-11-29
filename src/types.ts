@@ -1,4 +1,8 @@
-export type MasterId = 'freud' | 'jung' | 'adler' | 'rogers' | 'frankl';
+export type DomainId = 'psychology' | 'philosophy' | 'literature';
+
+export type RoomId = DomainId | 'crossover';
+
+export type MasterId = string;
 
 export type ChatMode = 'roundtable' | 'parallel';
 
@@ -6,14 +10,44 @@ export type ProviderKind = 'demo' | 'gemini' | 'openai';
 
 export type SpeakerRoleTag = 'lead' | 'chime' | 'direct' | 'parallel';
 
+export type SafetyTier = 'safe' | 'clarify' | 'crisis';
+
 export interface ReplyQuoteRef {
   shortName: string;
   excerpt: string;
   turnId?: string;
 }
 
+export interface AvatarCredit {
+  author: string;
+  year: string;
+  license: string;
+  sourceUrl: string;
+  modifications: string;
+}
+
+export interface RoomPreset {
+  id: string;
+  label: string;
+  masterIds: MasterId[];
+}
+
+export interface RoomProfile {
+  id: RoomId;
+  name: string;
+  englishName: string;
+  subtitle: string;
+  description: string;
+  domain: RoomId;
+  defaultMasterIds: MasterId[];
+  starterPrompts: string[];
+  disclaimer: string;
+  presets?: RoomPreset[];
+}
+
 export interface MasterProfile {
   id: MasterId;
+  domain: DomainId;
   name: string;
   shortName: string;
   englishName: string;
@@ -21,7 +55,11 @@ export interface MasterProfile {
   school: string;
   tagline: string;
   defaultActive: boolean;
+  livingAuthor?: boolean;
+  notableWorks: string[];
   monogram: string;
+  avatar: string;
+  avatarCredit?: AvatarCredit;
   accentColor: string;
   aliases: string[];
   coreConcepts: string[];
@@ -29,12 +67,12 @@ export interface MasterProfile {
   voiceStyle: string;
   chatAngle: string;
   chatExamples: string[];
-  tensions: Partial<Record<MasterId, string>>;
+  tensions: Partial<Record<string, string>>;
   antiPatterns: string[];
 }
 
 export interface HistoryItem {
-  role: 'user' | 'master' | 'crisis';
+  role: 'user' | 'master' | 'crisis' | 'clarify';
   turnId?: string;
   masterId?: MasterId;
   masterName?: string;
@@ -54,8 +92,11 @@ export interface MasterTurnResult {
   masterName: string;
   shortName: string;
   school: string;
+  domain: DomainId;
+  livingAuthor?: boolean;
   accentColor: string;
   monogram: string;
+  avatar?: string;
   content: string;
   respondingTo: string[];
   replyTo?: ReplyQuoteRef;
@@ -71,9 +112,16 @@ export interface CrisisResource {
   contact: string;
 }
 
+export interface SafetyAssessment {
+  tier: SafetyTier;
+  isFollowUp: boolean;
+  reason?: string;
+}
+
 export type StreamEvent =
   | {
       type: 'meta';
+      roomId?: RoomId;
       speakers: MasterId[];
       mode: ChatMode;
       isDebate?: boolean;
@@ -97,6 +145,11 @@ export type StreamEvent =
       type: 'speaker_done';
       turnId: string;
       turn: MasterTurnResult;
+    }
+  | {
+      type: 'safety_clarify';
+      content: string;
+      resources: CrisisResource[];
     }
   | {
       type: 'crisis';

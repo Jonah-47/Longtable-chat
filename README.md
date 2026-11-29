@@ -1,102 +1,55 @@
-# 维也纳圆桌 · 心理学大师多人沙龙 (`psych-masters-chat`)
+# 长桌 · Longtable (`Longtable-chat`)
 
-一套同时包含 **本地 Web 多人聊天应用** 与 **可安装 Agent Skill** 的心理学大师多视角圆桌对话工具。
+一套跨时代的 **多主题 + 自由跨界** 实时圆桌对话 Web 应用（并附带心理学圆桌 Agent Skill）。
 
-默认由 **弗洛伊德**、**荣格**、**阿德勒** 三位经典深度心理学大师同席对谈，并可随时邀请 **卡尔·罗杰斯**、**维克多·弗兰克尔** 入座，支持圆桌交锋、平行齐答、`@大师名` 单点追问与大师互相辩论。
+内置 **40 位心理学、哲学与文学人物**，采用 **方案 C（四大圆桌）** 形态：
+- **心理学桌（10 人）**：弗洛伊德 ★、荣格 ★、阿德勒 ★、罗杰斯、弗兰克尔、弗洛姆、卡伦·霍妮、马斯洛、丹尼尔·卡尼曼、温尼科特
+- **哲学桌（11 人）**：尼采 ★、萨特 ★、加缪 ★、叔本华、汉娜·阿伦特、波伏娃、维特根斯坦、罗素、苏格拉底、庄子、王阳明
+- **文学桌（19 人）**：托尔斯泰 ★、泰戈尔 ★、陀思妥耶夫斯基 ★、卡夫卡、弗吉尼亚·伍尔夫、博尔赫斯、鲁迅、茨威格、海明威、马尔克斯、川端康成、太宰治、夏目漱石、海子、简·奥斯汀、毛姆、芥川龙之介、村上春树、石黑一雄
+- **跨界圆桌**：打破学科与时代边界，从全库 40 人中自由混搭 2–5 位同席交锋（内置 5 组精选跨界组合，并支持输入 `@` 随时点名全库任意人物单轮入座）
 
-> **非临床声明**：本工具基于历史心理学家的公开理论构建，仅用于思想对话与自我觉察探索，不构成临床心理诊断、医疗建议或危机干预。如检测到自伤/轻生危机信号，系统会自动暂停角色扮演并展示专业援助热线。
+> **模拟与安全声明**：本应用基于历史人物及在世作家的公开作品与思想进行 AI 模拟对话（在世作家如村上春树、石黑一雄亦非本人发言），仅用于思想交流与自我觉察，不替代专业心理治疗、医疗诊断或危机干预。内置统一三档安全分流：支持正常哲学与文学文本讨论，对含糊当下求助暂停角色并温和确认，对明确或混合自伤意图立即退出角色扮演并展示免费保密危机援助热线。
+
+---
+
+## 核心特性
+
+- **Apple / iMessage 简约浅色默认风 + 维也纳暗色双主题**：毛玻璃顶栏、克制圆角气泡、无首屏闪烁，支持顶栏一键切换或侧栏「外观」分段切换并持久化。
+- **38 位经核验真实历史/古典黑白肖像头像**：全部来自 Wikimedia Commons 经核验的公有领域（Public Domain / PDM / CC0）或知识共享（CC BY / CC BY-SA）原图，统一裁切为 192×192 中性黑白 WebP（单张 2–10 KB，支持 `immutable` 长缓存），详见 [docs/AVATAR_CREDITS.md](./docs/AVATAR_CREDITS.md)；暂无自由许可照片的温尼科特与海子统一采用极简徽章头像。
+- **实时群聊节奏 + 历史人物风度**：默认 1 位主答 + 1 位同席短插话流式输出，随时可插话打断，点击引用条可跳回原话；拒绝 AI 模板腔与现代轻佻网感。
+- **零外部数据库 + 公网安全护栏**：支持 Vercel Serverless (`api/*.ts`) + 静态前端 (`public/`) 一键部署；内置访问口令（`ACCESS_PASSWORD`）、突发限流、公网 SSRF + DNS 校验、纯内存 API Key 与 PWA「添加到主屏幕」。
 
 ---
 
 ## 目录结构
 
 ```text
-psych-masters-chat/
-├── data/masters.json                       # 5 位心理学大师统一设定数据源
-├── src/                                    # TypeScript 服务端与圆桌编排引擎
-│   ├── server.ts                           # 零框架依赖 HTTP 服务（默认仅监听 127.0.0.1）
-│   ├── roundtable.ts                       # 圆桌交锋 / 平行齐答 / 辩论编排
-│   ├── personas.ts                         # @点名解析与角色系统提示词构建
-│   ├── providers.ts                        # Gemini (@google/genai) & OpenAI 兼容接口适配
-│   ├── demoEngine.ts                       # 内置主题感知离线演示与交锋引擎
-│   └── safety.ts                           # 心理危机语言拦截与援助信息
-├── public/                                 # 维也纳沙龙暗色调前端（响应式 + 无障碍）
-├── skill/psych-masters-roundtable/         # 可安装 Agent Skill（兼容 Antigravity 与 Codex）
-│   ├── SKILL.md
-│   ├── references/masters-profiles.md
-│   └── scripts/install-skill.sh
-└── tests/                                  # 自动化单元测试与 HTTP 集成测试
+├── data/
+│   ├── rooms.json                          # 四张圆桌配置、开场话题、精选跨界组合与免责声明
+│   └── masters.json                        # 40 位人物设定、代表作品、视角张力与头像署名
+├── docs/AVATAR_CREDITS.md                  # 38 张头像逐图来源与许可协议记录
+├── src/                                    # TypeScript 服务端、三档安全分流与圆桌编排引擎
+├── api/                                    # Vercel Serverless 适配端点
+├── public/                                 # 苹果简约浅色（默认）与维也纳暗色双主题前端 + 38 张 WebP 头像
+├── skill/psych-masters-roundtable/         # 可安装心理学圆桌 Agent Skill（兼容 Antigravity 与 Codex）
+└── tests/                                  # 自动化单元测试、安全三档测试、HTTP 与 Vercel 集成测试
 ```
 
 ---
 
-## 一、快速启动 Web 聊天工具
+## 本地启动与测试
 
 ```bash
-cd "/Users/mr.tree/Desktop/AI agent/psych-masters-chat"
 npm install
-npm run dev
-```
-
-启动后在浏览器访问：`http://127.0.0.1:3210`
-
-### 三种模型后端
-
-1. **离线演示模式（默认，开箱即用）**：无需任何 API Key，内置针对常见心理学议题（拖延、梦境、亲密关系、焦虑、职业意义、自卑、愤怒等）的 5 大师差异化回应与互相交锋逻辑。
-2. **Google Gemini API**：采用官方最新 `@google/genai` SDK（Interactions API），默认模型 `gemini-3.5-flash-lite`（针对多人串行圆桌的低延迟响应；设置中也可切换 `gemini-4-hydrogen` / `gemini-4-argon`）。可在右上角「模型设置」填入 Key（仅保存在当前页面内存，刷新/关闭即清除），或复制 `.env.example` 为 `.env.local` 配置 `GEMINI_API_KEY`。
-3. **OpenAI 兼容接口**：支持 OpenAI、DeepSeek、OpenRouter 或本机 Ollama / LM Studio（如 `http://127.0.0.1:11434/v1`）。
-
-### 核心功能
-
-- **多大师自由编排**：左侧栏勾选上场阵容（默认弗洛伊德 + 荣格 + 阿德勒，可选加入罗杰斯、弗兰克尔），点击 `ⓘ` 查看核心概念与标志性追问。
-- **两种同屏模式**：
-  - **圆桌交锋**：大师依次发言，后位直接回应或反驳前位观点，并在卡片右上角标注「回应 XXX」。
-  - **平行齐答**：所有在席大师并行独立回应。
-- **单点点名**：输入 `@弗洛伊德`、`@荣格`、`@Freud` 或点击输入框上方快捷点名标签，可指定单个或多个大师回应。
-- **继续交锋按钮**：点击「⚡ 让在席大师继续交锋一轮」，即可看在席大师围绕当前话题直接展开思想辩论。
-- **本地会话与导出**：自动保存在浏览器 `localStorage`，支持多会话切换、删除与一键导出 Markdown 记录。
-
----
-
-## 二、安装与使用 Agent Skill
-
-运行内置的非破坏性安装脚本（如目标目录已存在会自动备份为 `.bak.<时间戳>`）：
-
-```bash
-npm run install-skill
-```
-
-安装完成后，在 Antigravity 或 Codex 的任意对话中直接说：
-
-- 「帮我开一场弗洛伊德、荣格、阿德勒的心理圆桌，聊聊我最近总是拖延和内耗」
-- 「@罗杰斯 @弗兰克尔 聊聊我对现在工作失去意义感」
-- 「让他们围绕刚才的分歧继续交锋一轮」
-
----
-
-## 三、Vercel 部署与手机分享（方案 3B）
-
-本项目已原生适配 **Vercel 无框架 Node Serverless + 静态前端（`public/` + `api/` + `vercel.json`）**，并内置移动端 PWA「添加到主屏幕」配置与公网安全护栏：
-
-### 部署步骤（由你确认后再推送/绑定）
-
-1. **推送代码到独立 GitHub 仓库**（建议把 `psych-masters-chat/` 单独作为一个仓库，或导入仓库时在 Vercel 将 **Root Directory** 设为 `psych-masters-chat`）。
-2. **在 Vercel 新建项目并导入仓库**：
-   - Framework Preset 保持 `Other`（[vercel.json](./vercel.json) 已声明 `"framework": null`、`"outputDirectory": "public"`，并配置了 `api/*.ts` 的 60 秒超时与 `data/masters.json` 打包）。
-3. **按需配置 Vercel Environment Variables**：
-   - `ACCESS_PASSWORD`（**强烈建议在公开链接分享前设置**）：设置访问口令后，只有拿到口令的朋友才能发起对话/交锋；未填口令时界面会自动显示「🔐 沙龙访问口令」输入框（仅存内存）。
-   - `GEMINI_API_KEY` / `OPENAI_API_KEY`（可选）：如果不配服务端 Key，访客仍可使用离线演示模式，或在右上角「模型设置」填入自己的 Key。
-   - `RATE_LIMIT_MAX`（默认 `20`）与 `RATE_LIMIT_WINDOW_MS`（默认 `60000`）：单 IP 突发限流（作用于鉴权之前，可同步拦截口令爆破）。
-     > 说明：零外部依赖设计下，Vercel Serverless 限流为单暖实例内存计数（突发防护，不等同于全局精确配额）；如需全站严格限流，建议叠加 Vercel Firewall / WAF Rate Limiting，或配合 `ACCESS_PASSWORD` 使用。若在非 Vercel 自建反向代理后部署，仅在可信代理剥离并重写转发头的前提下设置 `TRUST_PROXY=1`。
-4. **公网 SSRF 自动收紧**：在 Vercel（`VERCEL=1`）或 `PUBLIC_MODE=1` 环境下，OpenAI 兼容接口会强制要求 `https://`，拒绝内嵌凭据/查询参数/混淆数字 IP，并在发起连接前通过 DNS 解析校验确保所有目标 IP 均为公网地址；另可配置 `OPENAI_ALLOWED_HOSTS`（逗号分隔域名白名单）做更严格锁定。
-5. **手机像 App 一样打开**：已内置 `manifest.webmanifest`、180×180 `apple-touch-icon.png` 及 192/512 PNG 图标；在 iPhone Safari / Android Chrome 打开你的 Vercel HTTPS 网址 → 点击分享/菜单 → **添加到主屏幕**，即可获得独立全屏体验。
-
----
-
-## 四、构建与测试
-
-```bash
+npm run dev         # 启动本地服务 http://127.0.0.1:3210
 npm run typecheck   # TypeScript 严格类型检查
 npm run build       # 编译到 dist/
-npm test            # 运行全部单元测试、安全测试、HTTP 集成测试与 Skill 校验
+npm test            # 运行全部自动化测试
 ```
+
+### 模型后端与 Vercel 环境变量
+
+- **离线演示模式**：开箱即用，无需 API Key，支持全部 40 位人物的离线短句模拟。
+- **Google Gemini API**：采用官方 `@google/genai` SDK（Interactions 流式 API），默认 `gemini-3.5-flash-lite`。可配置 `.env.local` 或 Vercel 环境变量 `GEMINI_API_KEY`。
+- **OpenAI 兼容接口**：支持 OpenAI、DeepSeek、OpenRouter 或本机 Ollama（公网环境自动启用 HTTPS + 公网 DNS SSRF 校验）。
+- **访问口令**：公网分享时建议在 Vercel 设置 `ACCESS_PASSWORD`（仅在页面内存暂存，刷新即清空）。

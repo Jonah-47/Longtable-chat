@@ -21,10 +21,10 @@ test('SKILL.md has valid YAML frontmatter, mentions all 5 masters, and includes 
   assert.ok(content.includes('999'), 'SKILL.md should include Hong Kong emergency number 999');
   assert.ok(fs.existsSync(path.join(SKILL_DIR, 'references', 'masters-profiles.md')));
 
-  for (const master of getMasters()) {
+  for (const name of ['弗洛伊德', '荣格', '阿德勒', '罗杰斯', '弗兰克尔']) {
     assert.ok(
-      content.includes(master.shortName),
-      `SKILL.md should mention master ${master.shortName}`,
+      content.includes(name),
+      `SKILL.md should mention master ${name}`,
     );
   }
 });

@@ -1,17 +1,31 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="apple">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#11100f" />
+    <meta id="themeColorMeta" name="theme-color" content="#ffffff" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="维也纳圆桌" />
-    <title>维也纳圆桌 · 心理学大师多人沙龙</title>
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="长桌" />
+    <title>长桌 · Longtable — 跨时代思想与文学沙龙</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('psych_masters_prefs_v1');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var theme = parsed && parsed.theme === 'vienna' ? 'vienna' : 'apple';
+          document.documentElement.dataset.theme = theme;
+          var meta = document.getElementById('themeColorMeta');
+          if (meta) meta.setAttribute('content', theme === 'vienna' ? '#11100f' : '#ffffff');
+        } catch (e) {
+          document.documentElement.dataset.theme = 'apple';
+        }
+      })();
+    </script>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -22,18 +36,30 @@
             id="menuToggleBtn"
             class="icon-btn mobile-only"
             type="button"
-            aria-label="打开大师阵容与会话侧栏"
+            aria-label="打开长桌列表与会话侧栏"
             aria-expanded="false"
           >
             ☰
           </button>
           <div class="brand">
-            <span class="brand-mark" aria-hidden="true">Ψ</span>
-            <div>
-              <h1 class="brand-title">维也纳圆桌</h1>
-              <p class="brand-subtitle">心理学大师实时群聊</p>
+            <span class="brand-mark" aria-hidden="true">长</span>
+            <div class="brand-copy">
+              <h1 class="brand-title">长桌</h1>
+              <p id="activeRoomSubtitle" class="brand-subtitle">心理学桌</p>
             </div>
           </div>
+
+          <button
+            type="button"
+            id="seatedTriggerBtn"
+            class="seated-trigger"
+            title="查看或调整本桌入席人物（全库 40 位可自由组合）"
+            aria-label="调整本桌入席人物"
+          >
+            <span id="topbarAvatarCluster" class="topbar-avatar-cluster" aria-hidden="true"></span>
+            <span id="topbarSeatedNames" class="topbar-seated-names">弗洛伊德、荣格、阿德勒</span>
+            <span class="seated-plus" aria-hidden="true">＋</span>
+          </button>
         </div>
 
         <div class="topbar-controls">
@@ -44,7 +70,7 @@
               class="mode-btn active"
               data-mode="roundtable"
               aria-pressed="true"
-              title="像真人群聊：1 位主答 + 1 位短插话接茬"
+              title="1 位主答 + 1 位同席插话，节奏接近真实群聊"
             >
               实时群聊
             </button>
@@ -54,7 +80,7 @@
               class="mode-btn"
               data-mode="parallel"
               aria-pressed="false"
-              title="所有在席大师各自简短说一句"
+              title="当前入席人物各自简短说一句"
             >
               全员齐答
             </button>
@@ -68,31 +94,66 @@
           <button type="button" id="exportBtn" class="ghost-btn" title="导出当前聊天记录为 Markdown">
             导出
           </button>
+
+          <button
+            type="button"
+            id="themeQuickToggleBtn"
+            class="icon-btn theme-quick-btn"
+            aria-label="切换界面风格（当前：简约浅色）"
+            title="切换简约浅色 / 维也纳暗色"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" stroke="none"></path>
+            </svg>
+          </button>
         </div>
       </header>
 
       <div class="workspace">
         <div id="drawerBackdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
 
-        <aside id="sidebar" class="sidebar" aria-label="在席大师与会话管理">
+        <aside id="sidebar" class="sidebar" aria-label="四张主题长桌与会话管理">
           <section class="sidebar-section">
             <div class="section-header">
-              <h2>群里在席</h2>
-              <span id="activeCountLabel" class="muted-meta">已选 3/5</span>
+              <h2>长桌频道</h2>
+              <span class="muted-meta">40 位人物</span>
             </div>
-            <p class="section-hint">点名字勾选入群；输入框用 <code>@姓名</code> 可单聊。</p>
-            <div id="masterRoster" class="master-roster"></div>
+            <div id="roomList" class="room-list" role="tablist" aria-label="选择主题桌"></div>
           </section>
 
           <section class="sidebar-section sessions-section">
             <div class="section-header">
-              <h2>聊天记录</h2>
+              <h2 id="sessionsHeading">本桌记录</h2>
               <button type="button" id="newSessionBtn" class="text-btn">+ 新对话</button>
             </div>
             <div id="sessionList" class="session-list"></div>
           </section>
 
           <footer class="sidebar-footer">
+            <div class="theme-switcher-row" role="group" aria-label="界面风格切换">
+              <span class="theme-switcher-label">外观</span>
+              <div class="theme-segmented">
+                <button
+                  type="button"
+                  id="themeAppleBtn"
+                  class="theme-seg-btn active"
+                  data-theme-choice="apple"
+                  aria-pressed="true"
+                >
+                  简约浅色
+                </button>
+                <button
+                  type="button"
+                  id="themeViennaBtn"
+                  class="theme-seg-btn"
+                  data-theme-choice="vienna"
+                  aria-pressed="false"
+                >
+                  维也纳暗色
+                </button>
+              </div>
+            </div>
             <p id="disclaimerText" class="disclaimer-box"></p>
           </footer>
         </aside>
@@ -100,35 +161,12 @@
         <main class="chat-stage">
           <div id="chatScroll" class="chat-scroll" aria-live="polite">
             <section id="welcomeView" class="welcome-view">
-              <div class="welcome-eyebrow">VIENNA SALON · LIVE GROUP CHAT</div>
-              <h2 class="welcome-title">随便聊点最近卡住你的事。</h2>
-              <p class="welcome-desc">
-                弗洛伊德、荣格、阿德勒都在群里，想到什么直接发；随时可插话打断，或者用 <code>@姓名</code> 单独叫人。
-              </p>
-
-              <div class="starter-list" id="starterGrid">
-                <button
-                  type="button"
-                  class="starter-chip"
-                  data-prompt="凌晨两点明明困得要死，就是舍不得放下手机。"
-                >
-                  凌晨两点明明困得要死，就是舍不得放下手机
-                </button>
-                <button
-                  type="button"
-                  class="starter-chip"
-                  data-prompt="开会轮到我发言就想装没听见，散会又后悔。"
-                >
-                  开会轮到我发言就想装没听见，散会又后悔
-                </button>
-                <button
-                  type="button"
-                  class="starter-chip"
-                  data-prompt="别人让我帮忙我总不好意思拒绝，答应完又憋屈。"
-                >
-                  别人让我帮忙我总不好意思拒绝，答应完又憋屈
-                </button>
-              </div>
+              <div id="welcomeAvatarCluster" class="welcome-avatar-cluster" aria-hidden="true"></div>
+              <div id="welcomeEyebrow" class="welcome-eyebrow">LONGTABLE · PSYCHOLOGY</div>
+              <h2 id="welcomeTitle" class="welcome-title">随便聊点最近卡住你的事。</h2>
+              <p id="welcomeDesc" class="welcome-desc"></p>
+              <div id="welcomePresets" class="welcome-presets hidden"></div>
+              <div class="starter-list" id="starterGrid"></div>
             </section>
 
             <div id="messageList" class="message-list"></div>
@@ -144,15 +182,15 @@
           </button>
 
           <div id="debateBar" class="debate-bar hidden">
-            <span class="debate-hint">想听他们顺着刚才的话继续拌嘴？</span>
+            <span class="debate-hint">想听他们顺着刚才的观点继续聊一句？</span>
             <button type="button" id="debateBtn" class="debate-btn">
-              💬 让他们再聊一句
+              让他们再聊一句
             </button>
           </div>
 
           <section class="composer-wrap" aria-label="发言输入区">
-            <div id="passcodeBar" class="passcode-bar hidden" role="region" aria-label="沙龙访问口令">
-              <label for="passcodeQuickInput" class="passcode-label">🔐 沙龙访问口令</label>
+            <div id="passcodeBar" class="passcode-bar hidden" role="region" aria-label="访问口令">
+              <label for="passcodeQuickInput" class="passcode-label">访问口令</label>
               <input
                 id="passcodeQuickInput"
                 class="passcode-input"
@@ -162,22 +200,63 @@
               />
               <span id="passcodeStatus" class="passcode-status">未填写</span>
             </div>
-            <div class="mention-bar" id="mentionBar" aria-label="快捷点名大师"></div>
-            <form id="chatForm" class="composer-form">
-              <textarea
-                id="messageInput"
-                class="composer-input"
-                rows="1"
-                maxlength="4000"
-                placeholder="像发微信一样说两句…（Enter 发送，大师发言时也能随时插话）"
-              ></textarea>
-              <div class="composer-actions">
-                <button type="button" id="stopBtn" class="stop-btn hidden">停</button>
-                <button type="submit" id="sendBtn" class="send-btn">发送</button>
-              </div>
-            </form>
+            <div class="mention-bar" id="mentionBar" aria-label="快捷点名本桌人物"></div>
+            <div class="composer-anchor">
+              <div id="mentionPopover" class="mention-popover hidden" role="listbox" aria-label="点名任意人物"></div>
+              <form id="chatForm" class="composer-form">
+                <textarea
+                  id="messageInput"
+                  class="composer-input"
+                  rows="1"
+                  maxlength="4000"
+                  placeholder="发送消息…（输入 @ 可点名全部 40 位人物，Enter 发送）"
+                ></textarea>
+                <div class="composer-actions">
+                  <button type="button" id="stopBtn" class="stop-btn hidden">停止</button>
+                  <button type="submit" id="sendBtn" class="send-btn">发送</button>
+                </div>
+              </form>
+            </div>
           </section>
         </main>
+      </div>
+    </div>
+
+    <!-- Guest Picker Modal (40-figure search, domain filter & crossover presets) -->
+    <div id="rosterModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="rosterModalTitle">
+      <div class="modal-card modal-card-wide">
+        <div class="modal-header">
+          <div>
+            <h2 id="rosterModalTitle">调整本桌席位</h2>
+            <p id="rosterModalSub" class="muted-meta">最多同时入席 5 位；支持跨领域自由混搭</p>
+          </div>
+          <button type="button" id="closeRosterBtn" class="icon-btn" aria-label="关闭席位选择">✕</button>
+        </div>
+
+        <div class="roster-toolbar">
+          <div id="rosterDomainTabs" class="domain-tabs" role="tablist" aria-label="按领域筛选人物">
+            <button type="button" class="domain-tab active" data-domain="all" role="tab" aria-selected="true">全部 40</button>
+            <button type="button" class="domain-tab" data-domain="psychology" role="tab" aria-selected="false">心理学 10</button>
+            <button type="button" class="domain-tab" data-domain="philosophy" role="tab" aria-selected="false">哲学 11</button>
+            <button type="button" class="domain-tab" data-domain="literature" role="tab" aria-selected="false">文学 19</button>
+          </div>
+          <input
+            id="rosterSearchInput"
+            class="roster-search"
+            type="search"
+            placeholder="搜索姓名、英文名或代表作（如 加缪、雪国、村上）…"
+            aria-label="搜索人物"
+          />
+          <div id="rosterPresetRow" class="roster-preset-row"></div>
+        </div>
+
+        <div id="rosterSelectedBar" class="roster-selected-bar"></div>
+        <div id="masterRoster" class="roster-grid"></div>
+
+        <div class="modal-footer modal-footer-bar">
+          <button type="button" id="resetRoomRosterBtn" class="ghost-btn">恢复本桌默认</button>
+          <button type="button" id="doneRosterBtn" class="send-btn">完成</button>
+        </div>
       </div>
     </div>
 
@@ -218,7 +297,7 @@
           </div>
 
           <div id="passcodeFieldGroup" class="field-group hidden">
-            <label for="passcodeSettingsInput">沙龙访问口令</label>
+            <label for="passcodeSettingsInput">访问口令</label>
             <input
               id="passcodeSettingsInput"
               type="password"
@@ -261,11 +340,14 @@
     <div id="profileModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
       <div class="modal-card">
         <div class="modal-header">
-          <div>
-            <h2 id="profileModalTitle"></h2>
-            <p id="profileModalMeta" class="muted-meta"></p>
+          <div class="profile-header-identity">
+            <div id="profileModalAvatar" class="profile-modal-avatar"></div>
+            <div>
+              <h2 id="profileModalTitle"></h2>
+              <p id="profileModalMeta" class="muted-meta"></p>
+            </div>
           </div>
-          <button type="button" id="closeProfileBtn" class="icon-btn" aria-label="关闭大师介绍">✕</button>
+          <button type="button" id="closeProfileBtn" class="icon-btn" aria-label="关闭人物介绍">✕</button>
         </div>
         <div id="profileModalBody" class="modal-body"></div>
       </div>
