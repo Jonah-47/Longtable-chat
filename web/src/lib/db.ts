@@ -9,14 +9,21 @@ import type {
   SessionItem,
 } from '../types';
 import { createId, normalizeTheme, sanitizeClientBaseUrl } from './utils';
+import {
+  type ClientObservabilityLog,
+  monitorIndexedDbOp,
+  registerTelemetrySinks,
+} from './telemetry';
 
 export const V1_STORAGE_SESSIONS_KEY = 'psych_masters_sessions_v1';
 export const V1_STORAGE_PREFS_KEY = 'psych_masters_prefs_v1';
 
 const DB_NAME = 'longtable_archive_v2';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_SESSIONS = 'sessions';
 const STORE_META = 'meta';
+const STORE_OBS_LOGS = 'obs_logs';
+const MAX_PERSISTED_OBS_LOGS = 500;
 const META_PREFS_KEY = 'prefs';
 const META_MIGRATED_KEY = 'v1_migrated';
 
@@ -159,6 +166,9 @@ function openArchiveDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_META)) {
         db.createObjectStore(STORE_META);
       }
+      if (!db.objectStoreNames.contains(STORE_OBS_LOGS)) {
+        db.createObjectStore(STORE_OBS_LOGS, { autoIncrement: true });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error('Failed to open IndexedDB'));
@@ -229,17 +239,95 @@ export interface ArchiveBootstrapResult {
  * from V1 localStorage (`psych_masters_*_v1`) when present. On failure, keeps V1
  * localStorage untouched and returns a non-fatal notice.
  */
+export async function appendTelemetryLogToArchive(entry: ClientObservabilityLog): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const db = await openArchiveDb();
+    try {
+      if (!db.objectStoreNames.contains(STORE_OBS_LOGS)) return;
+      const tx = db.transaction(STORE_OBS_LOGS, 'readwrite');
+      const store = tx.objectStore(STORE_OBS_LOGS);
+      store.add(entry);
+      const count = await idbReq(store.count());
+      if (count > MAX_PERSISTED_OBS_LOGS) {
+        const overflow = count - MAX_PERSISTED_OBS_LOGS;
+        const keys = await idbReq(store.getAllKeys(undefined, overflow));
+        for (const key of keys) {
+          store.delete(key);
+        }
+      }
+      await waitTx(tx);
+    } finally {
+      db.close();
+    }
+  } catch {
+    // Telemetry storage must never disturb business flows
+  }
+}
+
+export async function readTelemetryLogsFromArchive(): Promise<ClientObservabilityLog[]> {
+  if (typeof indexedDB === 'undefined') return [];
+  try {
+    const db = await openArchiveDb();
+    try {
+      if (!db.objectStoreNames.contains(STORE_OBS_LOGS)) return [];
+      const tx = db.transaction(STORE_OBS_LOGS, 'readonly');
+      const rows = await idbReq(tx.objectStore(STORE_OBS_LOGS).getAll());
+      await waitTx(tx);
+      return Array.isArray(rows) ? (rows as ClientObservabilityLog[]) : [];
+    } finally {
+      db.close();
+    }
+  } catch {
+    return [];
+  }
+}
+
+export async function clearTelemetryLogsFromArchive(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const db = await openArchiveDb();
+    try {
+      if (!db.objectStoreNames.contains(STORE_OBS_LOGS)) return;
+      const tx = db.transaction(STORE_OBS_LOGS, 'readwrite');
+      tx.objectStore(STORE_OBS_LOGS).clear();
+      await waitTx(tx);
+    } finally {
+      db.close();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+registerTelemetrySinks({
+  persist: appendTelemetryLogToArchive,
+  readAll: readTelemetryLogsFromArchive,
+  clearAll: clearTelemetryLogsFromArchive,
+});
+
 export async function loadArchiveWithMigration(): Promise<ArchiveBootstrapResult> {
   try {
     const db = await openArchiveDb();
     try {
-      const readTx = db.transaction([STORE_SESSIONS, STORE_META], 'readonly');
-      const [existingSessionsRaw, existingPrefsRaw, migratedFlag] = await Promise.all([
-        idbReq(readTx.objectStore(STORE_SESSIONS).getAll()),
-        idbReq(readTx.objectStore(STORE_META).get(META_PREFS_KEY)),
-        idbReq(readTx.objectStore(STORE_META).get(META_MIGRATED_KEY)),
-      ]);
-      await waitTx(readTx);
+      const { existingSessionsRaw, existingPrefsRaw, migratedFlag } = await monitorIndexedDbOp(
+        {
+          operation: 'SELECT',
+          table: 'sessions,meta',
+          sql: 'SELECT * FROM sessions; SELECT value FROM meta WHERE key IN ($1, $2)',
+          params: [META_PREFS_KEY, META_MIGRATED_KEY],
+        },
+        async () => {
+          const readTx = db.transaction([STORE_SESSIONS, STORE_META], 'readonly');
+          const [sRaw, pRaw, mFlag] = await Promise.all([
+            idbReq(readTx.objectStore(STORE_SESSIONS).getAll()),
+            idbReq(readTx.objectStore(STORE_META).get(META_PREFS_KEY)),
+            idbReq(readTx.objectStore(STORE_META).get(META_MIGRATED_KEY)),
+          ]);
+          await waitTx(readTx);
+          return { existingSessionsRaw: sRaw, existingPrefsRaw: pRaw, migratedFlag: mFlag };
+        },
+      );
 
       if (migratedFlag) {
         const sessions = (existingSessionsRaw as unknown[])
@@ -260,16 +348,26 @@ export async function loadArchiveWithMigration(): Promise<ArchiveBootstrapResult
         if (s) sessionMap.set(s.id, s);
       }
 
-      const writeTx = db.transaction([STORE_SESSIONS, STORE_META], 'readwrite');
-      const sessStore = writeTx.objectStore(STORE_SESSIONS);
-      const metaStore = writeTx.objectStore(STORE_META);
+      await monitorIndexedDbOp(
+        {
+          operation: 'TX',
+          table: 'sessions,meta',
+          sql: 'BEGIN; UPSERT sessions (count=$1); UPSERT meta (prefs, v1_migrated); COMMIT',
+          params: [sessionMap.size, v1.sessions.length],
+        },
+        async () => {
+          const writeTx = db.transaction([STORE_SESSIONS, STORE_META], 'readwrite');
+          const sessStore = writeTx.objectStore(STORE_SESSIONS);
+          const metaStore = writeTx.objectStore(STORE_META);
 
-      for (const session of sessionMap.values()) {
-        sessStore.put(session);
-      }
-      metaStore.put(mergedPrefs, META_PREFS_KEY);
-      metaStore.put({ migratedAt: Date.now(), count: v1.sessions.length }, META_MIGRATED_KEY);
-      await waitTx(writeTx);
+          for (const session of sessionMap.values()) {
+            sessStore.put(session);
+          }
+          metaStore.put(mergedPrefs, META_PREFS_KEY);
+          metaStore.put({ migratedAt: Date.now(), count: v1.sessions.length }, META_MIGRATED_KEY);
+          await waitTx(writeTx);
+        },
+      );
 
       // Clear legacy V1 localStorage copies only AFTER IndexedDB commit succeeds so deleted
       // conversations can never resurrect if IndexedDB later becomes unavailable.
@@ -306,15 +404,25 @@ export async function savePreferencesToArchive(prefs: AppPreferences): Promise<b
   // Strictly strip any secret fields before persistence
   const clean = sanitizePreferences(prefs);
   try {
-    const db = await openArchiveDb();
-    try {
-      const tx = db.transaction(STORE_META, 'readwrite');
-      tx.objectStore(STORE_META).put(clean, META_PREFS_KEY);
-      await waitTx(tx);
-      return true;
-    } finally {
-      db.close();
-    }
+    return await monitorIndexedDbOp(
+      {
+        operation: 'UPDATE',
+        table: 'meta',
+        sql: 'UPSERT meta SET value = $2 WHERE key = $1',
+        params: [META_PREFS_KEY, { room: clean.currentRoomId, provider: clean.provider, theme: clean.theme }],
+      },
+      async () => {
+        const db = await openArchiveDb();
+        try {
+          const tx = db.transaction(STORE_META, 'readwrite');
+          tx.objectStore(STORE_META).put(clean, META_PREFS_KEY);
+          await waitTx(tx);
+          return true;
+        } finally {
+          db.close();
+        }
+      },
+    );
   } catch {
     return false;
   }
@@ -322,15 +430,25 @@ export async function savePreferencesToArchive(prefs: AppPreferences): Promise<b
 
 export async function saveSessionToArchive(session: ChatSession): Promise<boolean> {
   try {
-    const db = await openArchiveDb();
-    try {
-      const tx = db.transaction(STORE_SESSIONS, 'readwrite');
-      tx.objectStore(STORE_SESSIONS).put(session);
-      await waitTx(tx);
-      return true;
-    } finally {
-      db.close();
-    }
+    return await monitorIndexedDbOp(
+      {
+        operation: 'UPDATE',
+        table: 'sessions',
+        sql: 'UPSERT sessions (id, room_id, item_count, updated_at) VALUES ($1, $2, $3, $4)',
+        params: [session.id, session.roomId, session.items.length, session.updatedAt],
+      },
+      async () => {
+        const db = await openArchiveDb();
+        try {
+          const tx = db.transaction(STORE_SESSIONS, 'readwrite');
+          tx.objectStore(STORE_SESSIONS).put(session);
+          await waitTx(tx);
+          return true;
+        } finally {
+          db.close();
+        }
+      },
+    );
   } catch {
     return false;
   }
@@ -353,15 +471,25 @@ export async function deleteSessionFromArchive(sessionId: string): Promise<boole
     }
   }
   try {
-    const db = await openArchiveDb();
-    try {
-      const tx = db.transaction(STORE_SESSIONS, 'readwrite');
-      tx.objectStore(STORE_SESSIONS).delete(sessionId);
-      await waitTx(tx);
-      return true;
-    } finally {
-      db.close();
-    }
+    return await monitorIndexedDbOp(
+      {
+        operation: 'DELETE',
+        table: 'sessions',
+        sql: 'DELETE FROM sessions WHERE id = $1',
+        params: [sessionId],
+      },
+      async () => {
+        const db = await openArchiveDb();
+        try {
+          const tx = db.transaction(STORE_SESSIONS, 'readwrite');
+          tx.objectStore(STORE_SESSIONS).delete(sessionId);
+          await waitTx(tx);
+          return true;
+        } finally {
+          db.close();
+        }
+      },
+    );
   } catch {
     return false;
   }
@@ -405,18 +533,28 @@ export function parseArchiveJsonBackup(rawText: string): {
 
 export async function importSessionsToArchive(sessions: ChatSession[]): Promise<boolean> {
   try {
-    const db = await openArchiveDb();
-    try {
-      const tx = db.transaction(STORE_SESSIONS, 'readwrite');
-      const store = tx.objectStore(STORE_SESSIONS);
-      for (const s of sessions) {
-        store.put(s);
-      }
-      await waitTx(tx);
-      return true;
-    } finally {
-      db.close();
-    }
+    return await monitorIndexedDbOp(
+      {
+        operation: 'INSERT',
+        table: 'sessions',
+        sql: 'INSERT OR REPLACE INTO sessions (batch_count) VALUES ($1)',
+        params: [sessions.length],
+      },
+      async () => {
+        const db = await openArchiveDb();
+        try {
+          const tx = db.transaction(STORE_SESSIONS, 'readwrite');
+          const store = tx.objectStore(STORE_SESSIONS);
+          for (const s of sessions) {
+            store.put(s);
+          }
+          await waitTx(tx);
+          return true;
+        } finally {
+          db.close();
+        }
+      },
+    );
   } catch {
     return false;
   }

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { monitorDbSync } from './dbMonitor.js';
 import type {
   ChatMode,
   DomainId,
@@ -89,24 +90,57 @@ const TRIVIAL_GREETING_RE =
 
 export function getMasters(): MasterProfile[] {
   if (!cachedMasters) {
-    const raw = fs.readFileSync(resolveDataFile('masters.json'), 'utf8');
-    cachedMasters = JSON.parse(raw) as MasterProfile[];
+    cachedMasters = monitorDbSync(
+      {
+        operation: 'SELECT',
+        table: 'masters',
+        sql: 'SELECT * FROM masters ORDER BY domain, id',
+        params: { source: 'data/masters.json' },
+      },
+      () => {
+        const raw = fs.readFileSync(resolveDataFile('masters.json'), 'utf8');
+        return JSON.parse(raw) as MasterProfile[];
+      },
+      (rows) => rows.length,
+    );
   }
   return cachedMasters;
 }
 
 export function getRooms(): RoomProfile[] {
   if (!cachedRooms) {
-    const raw = fs.readFileSync(resolveDataFile('rooms.json'), 'utf8');
-    cachedRooms = JSON.parse(raw) as RoomProfile[];
+    cachedRooms = monitorDbSync(
+      {
+        operation: 'SELECT',
+        table: 'rooms',
+        sql: 'SELECT * FROM rooms ORDER BY id',
+        params: { source: 'data/rooms.json' },
+      },
+      () => {
+        const raw = fs.readFileSync(resolveDataFile('rooms.json'), 'utf8');
+        return JSON.parse(raw) as RoomProfile[];
+      },
+      (rows) => rows.length,
+    );
   }
   return cachedRooms;
 }
 
 export function getSalons(): SalonProfile[] {
   if (!cachedSalons) {
-    const raw = fs.readFileSync(resolveDataFile('salons.json'), 'utf8');
-    cachedSalons = JSON.parse(raw) as SalonProfile[];
+    cachedSalons = monitorDbSync(
+      {
+        operation: 'SELECT',
+        table: 'salons',
+        sql: 'SELECT * FROM salons ORDER BY room_id, featured DESC',
+        params: { source: 'data/salons.json' },
+      },
+      () => {
+        const raw = fs.readFileSync(resolveDataFile('salons.json'), 'utf8');
+        return JSON.parse(raw) as SalonProfile[];
+      },
+      (rows) => rows.length,
+    );
   }
   return cachedSalons;
 }

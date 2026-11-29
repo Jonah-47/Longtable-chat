@@ -2,9 +2,11 @@ import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
+import { performance } from 'node:perf_hooks';
 import { Readable } from 'node:stream';
 import { GoogleGenAI } from '@google/genai';
 import { isPublicDeployment } from './guardrails.js';
+import { emitObservabilityLog, recordTraceNode } from './observability.js';
 import type { ProviderConfig } from './types.js';
 
 export type ResolvedAddress = { address: string; family: number };
@@ -257,6 +259,8 @@ export async function assertResolvedHostIsSafe(
 
   const lookupFn: DnsLookupFn =
     options?.dnsLookup ?? ((h) => dns.lookup(h, { all: true, verbatim: true }));
+  const dnsStart = performance.now();
+  recordTraceNode('external.dns.lookup');
 
   let addresses: ResolvedAddress[];
   try {
@@ -285,7 +289,19 @@ export async function assertResolvedHostIsSafe(
       addresses = await lookupPromise;
     }
   } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
+    const durationMs = performance.now() - dnsStart;
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    emitObservabilityLog({
+      level: isAbort ? 'warn' : 'error',
+      category: 'external',
+      event: isAbort ? 'external.dns.timeout' : 'external.dns.error',
+      node: 'external.dns.lookup',
+      durationMs,
+      errorCode: isAbort ? 'DNS_ABORTED' : 'DNS_LOOKUP_FAILED',
+      errorMessage: err instanceof Error ? err.message : String(err),
+      meta: { host },
+    });
+    if (isAbort) {
       throw err;
     }
     throw new Error('无法解析目标接口域名，请检查 Base URL。');
@@ -297,9 +313,28 @@ export async function assertResolvedHostIsSafe(
 
   for (const record of addresses) {
     if (isNonPublicIp(record.address)) {
+      emitObservabilityLog({
+        level: 'warn',
+        category: 'external',
+        event: 'external.dns.ssrf_blocked',
+        node: 'external.dns.lookup',
+        durationMs: performance.now() - dnsStart,
+        errorCode: 'SSRF_BLOCKED',
+        errorMessage: 'Resolved non-public IP address rejected',
+        meta: { host },
+      });
       throw new Error('出于安全限制，目标域名解析到了内网或保留地址，已拒绝连接。');
     }
   }
+
+  emitObservabilityLog({
+    level: 'info',
+    category: 'external',
+    event: 'external.dns.resolved',
+    node: 'external.dns.lookup',
+    durationMs: performance.now() - dnsStart,
+    meta: { host, addressCount: addresses.length },
+  });
 
   return addresses;
 }
@@ -523,6 +558,27 @@ async function consumeOpenAiSseStream(
   return fullText.trim();
 }
 
+export interface GeminiInteractionsLikeClient {
+  interactions: {
+    create: (
+      params: Record<string, unknown>,
+      options?: { signal?: AbortSignal },
+    ) => Promise<AsyncIterable<Record<string, unknown>>>;
+  };
+}
+
+function extractHttpStatusFromError(err: unknown): number | undefined {
+  if (!err) return undefined;
+  const obj = err as { status?: unknown; statusCode?: unknown; message?: unknown };
+  if (typeof obj.status === 'number' && obj.status >= 100 && obj.status < 600) return obj.status;
+  if (typeof obj.statusCode === 'number' && obj.statusCode >= 100 && obj.statusCode < 600) {
+    return obj.statusCode;
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  const match = msg.match(/\b(?:HTTP\s+)?([45]\d{2})\b/);
+  return match ? Number(match[1]) : undefined;
+}
+
 export async function generateWithProvider(options: {
   config: ProviderConfig;
   systemPrompt: string;
@@ -534,6 +590,7 @@ export async function generateWithProvider(options: {
   onDelta?: (text: string) => void;
   fetchImpl?: typeof fetch;
   dnsLookup?: DnsLookupFn;
+  geminiClient?: GeminiInteractionsLikeClient;
 }): Promise<string> {
   const { config, systemPrompt, userPrompt, signal, onDelta, thinkingLevel } = options;
   const fetchFn = options.fetchImpl ?? fetch;
@@ -542,18 +599,35 @@ export async function generateWithProvider(options: {
 
   if (config.provider === 'gemini') {
     const apiKey = (config.apiKey ?? '').trim() || (process.env.GEMINI_API_KEY ?? '').trim();
-    if (!apiKey) {
+    if (!apiKey && !options.geminiClient) {
+      emitObservabilityLog({
+        level: 'warn',
+        category: 'external',
+        event: 'external.call.config_error',
+        node: 'external.gemini.interactions',
+        errorCode: 'MISSING_API_KEY',
+        errorMessage: 'Gemini API Key is not configured',
+      });
       throw new Error(
         '未检测到 Gemini API Key。请在右上角「模型设置」填写 Key，或在服务端配置 GEMINI_API_KEY，或切换到离线演示模式。',
       );
     }
 
     const model = sanitizeGeminiModel(config.model);
-    const client = new GoogleGenAI({ apiKey });
+    const client: GeminiInteractionsLikeClient =
+      options.geminiClient ?? (new GoogleGenAI({ apiKey }) as unknown as GeminiInteractionsLikeClient);
 
     let emittedAnyText = false;
 
-    const streamGeminiModel = async (targetModel: string, budgetMs: number): Promise<string> => {
+    const streamGeminiModel = async (
+      targetModel: string,
+      budgetMs: number,
+      attempt: number,
+    ): Promise<string> => {
+      const attemptStart = performance.now();
+      let firstTokenMs: number | undefined;
+      recordTraceNode(attempt > 1 ? 'external.gemini.fallback' : 'external.gemini.interactions');
+
       const timeoutController = new AbortController();
       const timeoutId = setTimeout(() => timeoutController.abort(), budgetMs);
       const combinedSignal = signal
@@ -626,6 +700,9 @@ export async function generateWithProvider(options: {
               chunk.delta.text.length > 0 &&
               activeStepType !== 'thought'
             ) {
+              if (firstTokenMs === undefined) {
+                firstTokenMs = performance.now() - attemptStart;
+              }
               emittedAnyText = true;
               fullText += chunk.delta.text;
               onDelta?.(chunk.delta.text);
@@ -645,7 +722,61 @@ export async function generateWithProvider(options: {
         if (!trimmed) {
           throw new Error('Gemini 未返回有效文本内容。');
         }
+
+        emitObservabilityLog({
+          level: 'info',
+          category: 'external',
+          event: 'external.call.complete',
+          node: 'external.gemini.interactions',
+          status: 200,
+          durationMs: performance.now() - attemptStart,
+          firstTokenMs,
+          attempt,
+          timeoutMs: budgetMs,
+          meta: {
+            provider: 'gemini',
+            model: targetModel,
+            endpoint: 'https://generativelanguage.googleapis.com/v1beta/interactions',
+            thinkingLevel: genConfig.thinking_level ?? null,
+            outputChars: trimmed.length,
+          },
+        });
         return trimmed;
+      } catch (attemptErr) {
+        const durationMs = performance.now() - attemptStart;
+        const isTimedOut = timeoutController.signal.aborted && !signal?.aborted;
+        const isClientAborted = Boolean(signal?.aborted);
+        const upstreamStatus = extractHttpStatusFromError(attemptErr);
+        emitObservabilityLog({
+          level: isClientAborted || isTimedOut ? 'warn' : 'error',
+          category: 'external',
+          event: isTimedOut
+            ? 'external.call.timeout'
+            : isClientAborted
+              ? 'external.call.aborted'
+              : 'external.call.error',
+          node: 'external.gemini.interactions',
+          status: upstreamStatus,
+          durationMs,
+          firstTokenMs,
+          attempt,
+          timeoutMs: budgetMs,
+          errorCode: isTimedOut
+            ? 'UPSTREAM_TIMEOUT'
+            : isClientAborted
+              ? 'CLIENT_ABORTED'
+              : upstreamStatus
+                ? `UPSTREAM_HTTP_${upstreamStatus}`
+                : 'UPSTREAM_STREAM_ERROR',
+          errorMessage: attemptErr instanceof Error ? attemptErr.message : String(attemptErr),
+          meta: {
+            provider: 'gemini',
+            model: targetModel,
+            endpoint: 'https://generativelanguage.googleapis.com/v1beta/interactions',
+            emittedAnyText,
+          },
+        });
+        throw attemptErr;
       } finally {
         clearTimeout(timeoutId);
       }
@@ -653,7 +784,7 @@ export async function generateWithProvider(options: {
 
     const startedAt = Date.now();
     try {
-      return await streamGeminiModel(model, timeoutMs);
+      return await streamGeminiModel(model, timeoutMs, 1);
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       const isTransientOverload =
@@ -667,8 +798,24 @@ export async function generateWithProvider(options: {
         model !== GEMINI_TRANSIENT_FALLBACK_MODEL &&
         remainingMs >= 3_000
       ) {
+        emitObservabilityLog({
+          level: 'warn',
+          category: 'external',
+          event: 'external.call.retry',
+          node: 'external.gemini.fallback',
+          attempt: 2,
+          timeoutMs: remainingMs,
+          errorCode: 'TRANSIENT_FALLBACK_RETRY',
+          errorMessage: errMsg,
+          meta: {
+            provider: 'gemini',
+            fromModel: model,
+            toModel: GEMINI_TRANSIENT_FALLBACK_MODEL,
+            remainingMs,
+          },
+        });
         try {
-          return await streamGeminiModel(GEMINI_TRANSIENT_FALLBACK_MODEL, remainingMs);
+          return await streamGeminiModel(GEMINI_TRANSIENT_FALLBACK_MODEL, remainingMs, 2);
         } catch (fallbackErr) {
           throw new Error(classifySafeProviderError('Gemini', fallbackErr));
         }
@@ -679,6 +826,14 @@ export async function generateWithProvider(options: {
 
   if (config.provider === 'openai') {
     const baseUrl = validateOpenAiBaseUrl(config.baseUrl);
+    const callStart = performance.now();
+    let firstTokenMs: number | undefined;
+    let upstreamStatus: number | undefined;
+    const safeEndpoint = `${sanitizeBaseUrlForClient(baseUrl)}/chat/completions`;
+    const model = (config.model ?? '').trim() || getDefaultOpenAiModel();
+
+    recordTraceNode('external.openai.chat_completions');
+
     const timeoutController = new AbortController();
     const timeoutId = setTimeout(() => timeoutController.abort(), timeoutMs);
     const combinedSignal = signal
@@ -704,7 +859,6 @@ export async function generateWithProvider(options: {
         );
       }
 
-      const model = (config.model ?? '').trim() || getDefaultOpenAiModel();
       const endpoint = `${baseUrl}/chat/completions`;
 
       const headers: Record<string, string> = {
@@ -742,39 +896,99 @@ export async function generateWithProvider(options: {
               body: payloadBody,
             });
 
+      upstreamStatus = response.status;
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
 
       const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+      let resultText: string;
       if (contentType.includes('text/event-stream')) {
-        const streamedText = await consumeOpenAiSseStream(response, combinedSignal, onDelta);
-        if (!streamedText) {
+        resultText = await consumeOpenAiSseStream(response, combinedSignal, (piece) => {
+          if (firstTokenMs === undefined) {
+            firstTokenMs = performance.now() - callStart;
+          }
+          onDelta?.(piece);
+        });
+        if (!resultText) {
           throw new Error('接口未返回有效文本内容。');
         }
-        return streamedText;
+      } else {
+        const data = (await response.json()) as {
+          choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
+        };
+        const rawContent = data.choices?.[0]?.message?.content;
+        resultText =
+          typeof rawContent === 'string'
+            ? rawContent.trim()
+            : Array.isArray(rawContent)
+              ? rawContent
+                  .map((part) => (part?.type === 'text' ? part.text ?? '' : ''))
+                  .join('')
+                  .trim()
+              : '';
+
+        if (!resultText) {
+          throw new Error('接口未返回有效文本内容。');
+        }
+        firstTokenMs = performance.now() - callStart;
+        onDelta?.(resultText);
       }
 
-      const data = (await response.json()) as {
-        choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
-      };
-      const rawContent = data.choices?.[0]?.message?.content;
-      const text =
-        typeof rawContent === 'string'
-          ? rawContent.trim()
-          : Array.isArray(rawContent)
-            ? rawContent
-                .map((part) => (part?.type === 'text' ? part.text ?? '' : ''))
-                .join('')
-                .trim()
-            : '';
-
-      if (!text) {
-        throw new Error('接口未返回有效文本内容。');
-      }
-      onDelta?.(text);
-      return text;
+      emitObservabilityLog({
+        level: 'info',
+        category: 'external',
+        event: 'external.call.complete',
+        node: 'external.openai.chat_completions',
+        status: upstreamStatus,
+        durationMs: performance.now() - callStart,
+        firstTokenMs,
+        attempt: 1,
+        timeoutMs,
+        meta: {
+          provider: 'openai',
+          model,
+          endpoint: safeEndpoint,
+          streamed: contentType.includes('text/event-stream'),
+          outputChars: resultText.length,
+        },
+      });
+      return resultText;
     } catch (err) {
+      const durationMs = performance.now() - callStart;
+      const isTimedOut = timeoutController.signal.aborted && !signal?.aborted;
+      const isClientAborted = Boolean(signal?.aborted);
+      const detectedStatus = upstreamStatus ?? extractHttpStatusFromError(err);
+      emitObservabilityLog({
+        level: isClientAborted || isTimedOut ? 'warn' : 'error',
+        category: 'external',
+        event: isTimedOut
+          ? 'external.call.timeout'
+          : isClientAborted
+            ? 'external.call.aborted'
+            : detectedStatus
+              ? 'external.call.http_error'
+              : 'external.call.error',
+        node: 'external.openai.chat_completions',
+        status: detectedStatus,
+        durationMs,
+        firstTokenMs,
+        attempt: 1,
+        timeoutMs,
+        errorCode: isTimedOut
+          ? 'UPSTREAM_TIMEOUT'
+          : isClientAborted
+            ? 'CLIENT_ABORTED'
+            : detectedStatus
+              ? `UPSTREAM_HTTP_${detectedStatus}`
+              : 'UPSTREAM_CALL_ERROR',
+        errorMessage: err instanceof Error ? err.message : String(err),
+        meta: {
+          provider: 'openai',
+          model,
+          endpoint: safeEndpoint,
+        },
+      });
       throw new Error(classifySafeProviderError('OpenAI 兼容接口', err));
     } finally {
       clearTimeout(timeoutId);

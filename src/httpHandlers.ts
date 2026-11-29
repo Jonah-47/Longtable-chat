@@ -1,4 +1,6 @@
 import type http from 'node:http';
+import { performance } from 'node:perf_hooks';
+import { monitorDbSync } from './dbMonitor.js';
 import {
   defaultRateLimiter,
   extractClientIp,
@@ -8,6 +10,14 @@ import {
   type MemoryRateLimiter,
   verifyAccessPasscode,
 } from './guardrails.js';
+import {
+  emitObservabilityLog,
+  normalizeIncomingRequestId,
+  recordTraceNode,
+  type RequestTraceContext,
+  runWithTraceContext,
+  setTraceError,
+} from './observability.js';
 import {
   getDefaultActiveMasterIds,
   getMasterById,
@@ -62,6 +72,13 @@ export function sendJson(
   payload: unknown,
   extraHeaders?: Record<string, string>,
 ): void {
+  if (status >= 400 && payload && typeof payload === 'object') {
+    const rec = payload as { code?: unknown; error?: unknown };
+    setTraceError(
+      typeof rec.code === 'string' ? rec.code : `HTTP_${status}`,
+      typeof rec.error === 'string' ? rec.error : `HTTP ${status} Error`,
+    );
+  }
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -69,6 +86,146 @@ export function sendJson(
     ...extraHeaders,
   });
   res.end(body);
+}
+
+function attachHttpTraceLifecycle(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  route: string,
+): { ctx: RequestTraceContext; finalize: (overrideStatus?: number, aborted?: boolean) => void } {
+  const requestId = normalizeIncomingRequestId(req.headers?.['x-request-id']);
+  const method = req.method ?? 'GET';
+  const rawUrl = req.url ?? route;
+  const reqPath = rawUrl.split('?')[0] || route;
+  const clientIp = extractClientIp(req);
+
+  const ctx: RequestTraceContext = {
+    requestId,
+    method,
+    path: reqPath,
+    route,
+    clientIp,
+    startedAt: performance.now(),
+    nodes: ['http.entry'],
+  };
+
+  if (typeof res.setHeader === 'function') {
+    res.setHeader('X-Request-Id', requestId);
+  }
+
+  let capturedStatus = 200;
+  let finalized = false;
+
+  const originalWriteHead = res.writeHead?.bind(res);
+  if (originalWriteHead) {
+    res.writeHead = ((statusCode: number, ...args: unknown[]) => {
+      capturedStatus = statusCode;
+      return (originalWriteHead as (...params: unknown[]) => http.ServerResponse)(
+        statusCode,
+        ...args,
+      );
+    }) as typeof res.writeHead;
+  }
+
+  const finalize = (overrideStatus?: number, aborted = false) => {
+    if (finalized) return;
+    finalized = true;
+    const status = overrideStatus ?? capturedStatus ?? res.statusCode ?? 200;
+    const durationMs = performance.now() - ctx.startedAt;
+    const isServerError = status >= 500;
+    const isClientError = status >= 400 && status < 500;
+
+    emitObservabilityLog({
+      level: isServerError ? 'error' : isClientError || aborted ? 'warn' : 'info',
+      category: 'http',
+      event: aborted
+        ? 'http.request.aborted'
+        : isServerError
+          ? 'http.request.server_error'
+          : isClientError
+            ? 'http.request.client_error'
+            : 'http.request.complete',
+      node: 'http.response',
+      requestId: ctx.requestId,
+      method: ctx.method,
+      path: ctx.path,
+      route: ctx.route,
+      status,
+      durationMs,
+      errorCode:
+        ctx.lastErrorCode ??
+        (aborted ? 'CLIENT_DISCONNECTED' : status >= 400 ? `HTTP_${status}` : undefined),
+      errorMessage:
+        ctx.lastErrorMessage ??
+        (aborted ? 'Client closed connection before response completed' : undefined),
+      nodes: [...ctx.nodes],
+      meta: {
+        clientIp: ctx.clientIp,
+        aborted,
+      },
+    });
+  };
+
+  if (typeof res.on === 'function') {
+    res.on('finish', () => finalize(undefined, false));
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        finalize(undefined, true);
+      } else {
+        finalize(undefined, false);
+      }
+    });
+  }
+
+  return { ctx, finalize };
+}
+
+export function withHttpTraceSync(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  route: string,
+  handler: () => void,
+): void {
+  const { ctx, finalize } = attachHttpTraceLifecycle(req, res, route);
+  runWithTraceContext(ctx, () => {
+    try {
+      handler();
+      if (res.writableEnded) {
+        finalize(undefined, false);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '服务器内部错误';
+      setTraceError('INTERNAL_SERVER_ERROR', msg, true);
+      if (!res.headersSent && !res.writableEnded) {
+        sendJson(res, 500, { error: '服务器内部错误，请稍后重试。', code: 'INTERNAL_SERVER_ERROR' });
+      }
+      finalize(500, false);
+    }
+  });
+}
+
+export async function withHttpTraceAsync(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  route: string,
+  handler: () => Promise<void>,
+): Promise<void> {
+  const { ctx, finalize } = attachHttpTraceLifecycle(req, res, route);
+  await runWithTraceContext(ctx, async () => {
+    try {
+      await handler();
+      if (res.writableEnded) {
+        finalize(undefined, false);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '服务器内部错误';
+      setTraceError('INTERNAL_SERVER_ERROR', msg, true);
+      if (!res.headersSent && !res.writableEnded) {
+        sendJson(res, 500, { error: '服务器内部错误，请稍后重试。', code: 'INTERNAL_SERVER_ERROR' });
+      }
+      finalize(500, false);
+    }
+  });
 }
 
 /**
@@ -339,10 +496,30 @@ function enforceRateLimitAndPasscode(
   res: http.ServerResponse,
   limiter: MemoryRateLimiter,
 ): boolean {
+  recordTraceNode('guardrails.rate_limit');
   const { maxRequests, windowMs } = getRateLimitConfig();
   const ip = extractClientIp(req);
-  const decision = limiter.check(ip, maxRequests, windowMs);
+  const decision = monitorDbSync(
+    {
+      operation: 'UPDATE',
+      table: 'rate_limits',
+      sql: 'UPDATE rate_limits SET hit_count = hit_count + 1 WHERE client_ip = $1 AND window_ms = $2',
+      params: [ip, windowMs],
+      meta: { engine: 'memory_store' },
+    },
+    () => limiter.check(ip, maxRequests, windowMs),
+  );
   if (!decision.allowed) {
+    emitObservabilityLog({
+      level: 'warn',
+      category: 'http',
+      event: 'http.guardrail.rate_limited',
+      node: 'guardrails.rate_limit',
+      status: 429,
+      errorCode: 'RATE_LIMITED',
+      errorMessage: `Rate limit exceeded; retry after ${decision.retryAfterSeconds}s`,
+      meta: { clientIp: ip, maxRequests, windowMs, retryAfterSeconds: decision.retryAfterSeconds },
+    });
     sendJson(
       res,
       429,
@@ -356,9 +533,20 @@ function enforceRateLimitAndPasscode(
     return false;
   }
 
+  recordTraceNode('guardrails.passcode');
   const passcodeHeader = req.headers['x-access-passcode'];
   const candidate = typeof passcodeHeader === 'string' ? passcodeHeader : undefined;
   if (!verifyAccessPasscode(candidate)) {
+    emitObservabilityLog({
+      level: 'warn',
+      category: 'http',
+      event: 'http.guardrail.passcode_denied',
+      node: 'guardrails.passcode',
+      status: 401,
+      errorCode: 'PASSCODE_REQUIRED',
+      errorMessage: 'Access passcode rejected or missing',
+      meta: { clientIp: ip, provided: Boolean(candidate) },
+    });
     sendJson(res, 401, {
       error: '需要有效的沙龙访问口令。请在输入框上方或「模型设置」中输入口令后重试。',
       code: 'PASSCODE_REQUIRED',
@@ -370,34 +558,40 @@ function enforceRateLimitAndPasscode(
 }
 
 export function handleHealth(req: http.IncomingMessage, res: http.ServerResponse): void {
-  applySecurityHeaders(res);
-  if ((req.method ?? 'GET') !== 'GET') {
-    sendJson(res, 405, { error: 'Method Not Allowed' });
-    return;
-  }
-  sendJson(res, 200, { ok: true, status: 'healthy' });
+  withHttpTraceSync(req, res, '/api/health', () => {
+    applySecurityHeaders(res);
+    recordTraceNode('handler.health');
+    if ((req.method ?? 'GET') !== 'GET') {
+      sendJson(res, 405, { error: 'Method Not Allowed', code: 'METHOD_NOT_ALLOWED' });
+      return;
+    }
+    sendJson(res, 200, { ok: true, status: 'healthy' });
+  });
 }
 
 export function handleMasters(req: http.IncomingMessage, res: http.ServerResponse): void {
-  applySecurityHeaders(res);
-  if ((req.method ?? 'GET') !== 'GET') {
-    sendJson(res, 405, { error: 'Method Not Allowed' });
-    return;
-  }
-  sendJson(res, 200, {
-    rooms: getRooms(),
-    masters: getMasters(),
-    salons: getSalons(),
-    config: {
-      hasServerGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      hasServerOpenAiKey: Boolean(process.env.OPENAI_API_KEY?.trim()),
-      defaultGeminiModel: getDefaultGeminiModel(),
-      defaultOpenAiModel: getDefaultOpenAiModel(),
-      defaultOpenAiBaseUrl: sanitizeBaseUrlForClient(getDefaultOpenAiBaseUrl()),
-      requiresPasscode: isPasscodeRequired(),
-      isPublicDeployment: isPublicDeployment(),
-      disclaimer: NON_CLINICAL_DISCLAIMER,
-    },
+  withHttpTraceSync(req, res, '/api/masters', () => {
+    applySecurityHeaders(res);
+    recordTraceNode('handler.masters');
+    if ((req.method ?? 'GET') !== 'GET') {
+      sendJson(res, 405, { error: 'Method Not Allowed', code: 'METHOD_NOT_ALLOWED' });
+      return;
+    }
+    sendJson(res, 200, {
+      rooms: getRooms(),
+      masters: getMasters(),
+      salons: getSalons(),
+      config: {
+        hasServerGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        hasServerOpenAiKey: Boolean(process.env.OPENAI_API_KEY?.trim()),
+        defaultGeminiModel: getDefaultGeminiModel(),
+        defaultOpenAiModel: getDefaultOpenAiModel(),
+        defaultOpenAiBaseUrl: sanitizeBaseUrlForClient(getDefaultOpenAiBaseUrl()),
+        requiresPasscode: isPasscodeRequired(),
+        isPublicDeployment: isPublicDeployment(),
+        disclaimer: NON_CLINICAL_DISCLAIMER,
+      },
+    });
   });
 }
 
@@ -418,6 +612,7 @@ async function handleRoundtableEndpoint(
     return;
   }
 
+  recordTraceNode('http.body_parse');
   let body: Record<string, unknown>;
   try {
     body = await readJsonBody(req);
@@ -427,7 +622,7 @@ async function handleRoundtableEndpoint(
     sendJson(
       res,
       statusCode,
-      { error: message },
+      { error: message, code: statusCode === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_JSON' },
       statusCode === 413 ? { Connection: 'close' } : undefined,
     );
     return;
@@ -440,10 +635,14 @@ async function handleRoundtableEndpoint(
   const apiKey = typeof apiKeyHeader === 'string' ? apiKeyHeader.trim().slice(0, 300) : undefined;
 
   if (provider === 'openai' && baseUrl) {
+    recordTraceNode('ssrf.validate');
     try {
       validateOpenAiBaseUrl(baseUrl);
     } catch (err) {
-      sendJson(res, 400, { error: err instanceof Error ? err.message : '接口地址无效' });
+      sendJson(res, 400, {
+        error: err instanceof Error ? err.message : '接口地址无效',
+        code: 'INVALID_BASE_URL',
+      });
       return;
     }
   }
@@ -505,6 +704,7 @@ async function handleRoundtableEndpoint(
     };
 
     try {
+      recordTraceNode('roundtable.stream');
       await runChatRound({
         message,
         roomId,
@@ -524,8 +724,18 @@ async function handleRoundtableEndpoint(
         demoDelayMs,
       });
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : '生成回复时发生错误';
+      setTraceError('STREAM_EXECUTION_ERROR', errMsg);
+      emitObservabilityLog({
+        level: 'error',
+        category: 'stream',
+        event: 'http.stream.error',
+        node: 'roundtable.stream',
+        errorCode: 'STREAM_EXECUTION_ERROR',
+        errorMessage: errMsg,
+      });
       if (!abortController.signal.aborted) {
-        emit({ type: 'error', message: err instanceof Error ? err.message : '生成回复时发生错误' });
+        emit({ type: 'error', message: errMsg });
       }
     } finally {
       if (!res.writableEnded) res.end();
@@ -566,6 +776,7 @@ async function handleRoundtableEndpoint(
   };
 
   try {
+    recordTraceNode('roundtable.stream');
     await runDebateRound({
       topic,
       roomId,
@@ -583,8 +794,18 @@ async function handleRoundtableEndpoint(
       demoDelayMs,
     });
   } catch (err) {
+    const errMsg = err instanceof Error ? err.message : '发起交锋时发生错误';
+    setTraceError('STREAM_EXECUTION_ERROR', errMsg);
+    emitObservabilityLog({
+      level: 'error',
+      category: 'stream',
+      event: 'http.stream.error',
+      node: 'roundtable.stream',
+      errorCode: 'STREAM_EXECUTION_ERROR',
+      errorMessage: errMsg,
+    });
     if (!abortController.signal.aborted) {
-      emit({ type: 'error', message: err instanceof Error ? err.message : '发起交锋时发生错误' });
+      emit({ type: 'error', message: errMsg });
     }
   } finally {
     if (!res.writableEnded) res.end();
@@ -596,7 +817,9 @@ export async function handleChat(
   res: http.ServerResponse,
   options?: HandlerOptions,
 ): Promise<void> {
-  await handleRoundtableEndpoint('chat', req, res, options);
+  await withHttpTraceAsync(req, res, '/api/chat', async () => {
+    await handleRoundtableEndpoint('chat', req, res, options);
+  });
 }
 
 export async function handleDebate(
@@ -604,5 +827,7 @@ export async function handleDebate(
   res: http.ServerResponse,
   options?: HandlerOptions,
 ): Promise<void> {
-  await handleRoundtableEndpoint('debate', req, res, options);
+  await withHttpTraceAsync(req, res, '/api/debate', async () => {
+    await handleRoundtableEndpoint('debate', req, res, options);
+  });
 }

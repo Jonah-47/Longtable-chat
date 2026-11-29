@@ -10,7 +10,9 @@ import {
   handleHealth,
   handleMasters,
   sendJson,
+  withHttpTraceSync,
 } from './httpHandlers.js';
+import { recordTraceNode, setTraceError } from './observability.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -72,6 +74,7 @@ function serveStaticFile(reqPath: string, res: http.ServerResponse, staticDir: s
   try {
     decodedPath = decodeURIComponent(cleanPath);
   } catch {
+    setTraceError('MALFORMED_URI', 'Invalid URI encoding');
     res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Bad Request');
     return;
@@ -79,6 +82,7 @@ function serveStaticFile(reqPath: string, res: http.ServerResponse, staticDir: s
 
   let targetPath = path.resolve(staticDir, `.${decodedPath}`);
   if (targetPath !== staticDir && !targetPath.startsWith(`${staticDir}${path.sep}`)) {
+    setTraceError('PATH_TRAVERSAL_BLOCKED', 'Forbidden static path');
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
@@ -89,6 +93,7 @@ function serveStaticFile(reqPath: string, res: http.ServerResponse, staticDir: s
     if (SPA_FALLBACK_RE.test(decodedPath) && fs.existsSync(indexFallback)) {
       targetPath = indexFallback;
     } else {
+      setTraceError('NOT_FOUND', `Static asset not found: ${decodedPath}`);
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not Found');
       return;
@@ -145,11 +150,16 @@ export function createAppServer(options?: {
     }
 
     if (method === 'GET') {
-      serveStaticFile(urlPath, res, staticDir);
+      withHttpTraceSync(req, res, 'static', () => {
+        recordTraceNode('static.serve');
+        serveStaticFile(urlPath, res, staticDir);
+      });
       return;
     }
 
-    sendJson(res, 405, { error: 'Method Not Allowed' });
+    withHttpTraceSync(req, res, 'fallback', () => {
+      sendJson(res, 405, { error: 'Method Not Allowed', code: 'METHOD_NOT_ALLOWED' });
+    });
   });
 }
 

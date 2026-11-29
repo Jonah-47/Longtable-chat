@@ -1,5 +1,7 @@
+import { performance } from 'node:perf_hooks';
 import { generateDemoReply } from './demoEngine.js';
 import { isPublicDeployment } from './guardrails.js';
+import { emitObservabilityLog, recordTraceNode } from './observability.js';
 import {
   buildMasterSystemPrompt,
   buildTurnUserPrompt,
@@ -328,8 +330,20 @@ export async function runChatRound(options: {
     demoDelayMs = 120,
   } = options;
 
+  const roundStart = performance.now();
+  recordTraceNode('roundtable.chat');
+
   const safety = assessSafety(message, history);
   if (safety.tier === 'crisis') {
+    recordTraceNode('safety.crisis');
+    emitObservabilityLog({
+      level: 'warn',
+      category: 'stream',
+      event: 'roundtable.safety_blocked',
+      node: 'safety.crisis',
+      durationMs: performance.now() - roundStart,
+      meta: { roomId, tier: 'crisis', isFollowUp: safety.isFollowUp },
+    });
     const crisis = buildCrisisResponse(safety.isFollowUp);
     onEvent({ type: 'meta', roomId, speakers: [], mode, thinkingTier });
     onEvent({ type: 'crisis', content: crisis.content, resources: crisis.resources });
@@ -337,6 +351,15 @@ export async function runChatRound(options: {
     return [];
   }
   if (safety.tier === 'clarify') {
+    recordTraceNode('safety.clarify');
+    emitObservabilityLog({
+      level: 'warn',
+      category: 'stream',
+      event: 'roundtable.safety_blocked',
+      node: 'safety.clarify',
+      durationMs: performance.now() - roundStart,
+      meta: { roomId, tier: 'clarify', isFollowUp: safety.isFollowUp },
+    });
     const clarify = buildClarifyResponse(safety.isFollowUp);
     onEvent({ type: 'meta', roomId, speakers: [], mode, thinkingTier });
     onEvent({ type: 'safety_clarify', content: clarify.content, resources: clarify.resources });
@@ -372,6 +395,23 @@ export async function runChatRound(options: {
   const speakerProfiles = speakers
     .map((id) => getMasterById(id))
     .filter((m): m is MasterProfile => Boolean(m));
+
+  emitObservabilityLog({
+    level: 'info',
+    category: 'stream',
+    event: 'roundtable.start',
+    node: 'roundtable.chat',
+    meta: {
+      roomId,
+      mode,
+      provider: providerConfig.provider,
+      thinkingTier: thinkingTier ?? 'default',
+      speakers,
+      expandTurn: Boolean(expandTurn),
+      hasTargetTurn: Boolean(targetTurn),
+      pinnedCount: pinnedQuotes?.length ?? 0,
+    },
+  });
 
   onEvent({
     type: 'meta',
@@ -429,6 +469,15 @@ export async function runChatRound(options: {
         if (outcome.turn) {
           onEvent({ type: 'speaker_done', turnId, turn: outcome.turn });
         } else if (outcome.error) {
+          emitObservabilityLog({
+            level: 'warn',
+            category: 'stream',
+            event: 'roundtable.turn.error',
+            node: 'roundtable.chat.parallel',
+            errorCode: 'SPEAKER_TURN_ERROR',
+            errorMessage: outcome.error,
+            meta: { masterId: master.id, turnId },
+          });
           onEvent({
             type: 'error',
             turnId,
@@ -454,6 +503,17 @@ export async function runChatRound(options: {
 
       const remainingMs = deadline - Date.now();
       if (providerConfig.provider !== 'demo' && remainingMs < 2_500) {
+        emitObservabilityLog({
+          level: 'warn',
+          category: 'stream',
+          event: 'roundtable.budget_exhausted',
+          node: 'roundtable.chat',
+          durationMs: performance.now() - roundStart,
+          timeoutMs: roundBudgetMs,
+          errorCode: 'ROUND_BUDGET_EXHAUSTED',
+          errorMessage: `Remaining budget ${remainingMs}ms insufficient for ${master.id}`,
+          meta: { masterId: master.id, remainingMs, roundBudgetMs },
+        });
         onEvent({
           type: 'error',
           message: `本轮总耗时接近服务端上限，${master.shortName} 暂未插话。`,
@@ -535,6 +595,15 @@ export async function runChatRound(options: {
           onEvent({ type: 'speaker_done', turnId, turn: outcome.turn });
         }
       } else if (outcome.error && !signal?.aborted) {
+        emitObservabilityLog({
+          level: 'warn',
+          category: 'stream',
+          event: 'roundtable.turn.error',
+          node: 'roundtable.chat',
+          errorCode: 'SPEAKER_TURN_ERROR',
+          errorMessage: outcome.error,
+          meta: { masterId: master.id, turnId },
+        });
         onEvent({
           type: 'error',
           turnId,
@@ -546,8 +615,31 @@ export async function runChatRound(options: {
     }
   }
 
+  const { roundStatus, missingSpeakers } = computeRoundOutcome(speakers, results);
+  emitObservabilityLog({
+    level: signal?.aborted
+      ? 'warn'
+      : roundStatus === 'complete'
+        ? 'info'
+        : roundStatus === 'partial'
+          ? 'warn'
+          : 'error',
+    category: 'stream',
+    event: signal?.aborted ? 'roundtable.aborted' : 'roundtable.complete',
+    node: 'roundtable.chat',
+    durationMs: performance.now() - roundStart,
+    meta: {
+      roomId,
+      mode,
+      provider: providerConfig.provider,
+      roundStatus: signal?.aborted ? 'aborted' : roundStatus,
+      missingSpeakers,
+      completedCount: results.length,
+      plannedCount: speakers.length,
+    },
+  });
+
   if (!signal?.aborted) {
-    const { roundStatus, missingSpeakers } = computeRoundOutcome(speakers, results);
     onEvent({ type: 'done', roundStatus, missingSpeakers });
   }
   return results;
@@ -589,6 +681,9 @@ export async function runDebateRound(options: {
     demoDelayMs = 120,
   } = options;
 
+  const roundStart = performance.now();
+  recordTraceNode('roundtable.debate');
+
   const validIds = activeMasterIds.filter(
     (id, idx, arr) => isValidMasterId(id) && arr.indexOf(id) === idx,
   );
@@ -601,6 +696,15 @@ export async function runDebateRound(options: {
 
   const safety = assessSafety(lastUserMessage, history);
   if (safety.tier === 'crisis') {
+    recordTraceNode('safety.crisis');
+    emitObservabilityLog({
+      level: 'warn',
+      category: 'stream',
+      event: 'roundtable.safety_blocked',
+      node: 'safety.crisis',
+      durationMs: performance.now() - roundStart,
+      meta: { roomId, tier: 'crisis', isDebate: true, isFollowUp: safety.isFollowUp },
+    });
     const crisis = buildCrisisResponse(safety.isFollowUp);
     onEvent({ type: 'meta', roomId, speakers: [], mode: 'roundtable', isDebate: true, thinkingTier });
     onEvent({ type: 'crisis', content: crisis.content, resources: crisis.resources });
@@ -608,6 +712,15 @@ export async function runDebateRound(options: {
     return [];
   }
   if (safety.tier === 'clarify') {
+    recordTraceNode('safety.clarify');
+    emitObservabilityLog({
+      level: 'warn',
+      category: 'stream',
+      event: 'roundtable.safety_blocked',
+      node: 'safety.clarify',
+      durationMs: performance.now() - roundStart,
+      meta: { roomId, tier: 'clarify', isDebate: true, isFollowUp: safety.isFollowUp },
+    });
     const clarify = buildClarifyResponse(safety.isFollowUp);
     onEvent({ type: 'meta', roomId, speakers: [], mode: 'roundtable', isDebate: true, thinkingTier });
     onEvent({ type: 'safety_clarify', content: clarify.content, resources: clarify.resources });
@@ -641,6 +754,22 @@ export async function runDebateRound(options: {
     .map((id) => getMasterById(id))
     .filter((m): m is MasterProfile => Boolean(m));
 
+  emitObservabilityLog({
+    level: 'info',
+    category: 'stream',
+    event: 'roundtable.start',
+    node: 'roundtable.debate',
+    meta: {
+      roomId,
+      isDebate: true,
+      debateRound: debateRoundIndex,
+      provider: providerConfig.provider,
+      thinkingTier: thinkingTier ?? 'default',
+      speakers: orderedIds,
+      hasTargetTurn: Boolean(targetTurn),
+    },
+  });
+
   onEvent({
     type: 'meta',
     roomId,
@@ -662,6 +791,17 @@ export async function runDebateRound(options: {
 
     const remainingMs = deadline - Date.now();
     if (providerConfig.provider !== 'demo' && remainingMs < 2_500) {
+      emitObservabilityLog({
+        level: 'warn',
+        category: 'stream',
+        event: 'roundtable.budget_exhausted',
+        node: 'roundtable.debate',
+        durationMs: performance.now() - roundStart,
+        timeoutMs: roundBudgetMs,
+        errorCode: 'ROUND_BUDGET_EXHAUSTED',
+        errorMessage: `Remaining budget ${remainingMs}ms insufficient for ${master.id}`,
+        meta: { masterId: master.id, remainingMs, roundBudgetMs },
+      });
       onEvent({
         type: 'error',
         message: `本轮续聊总耗时接近上限，${master.shortName} 暂未接话。`,
@@ -749,6 +889,15 @@ export async function runDebateRound(options: {
         onEvent({ type: 'speaker_done', turnId, turn: outcome.turn });
       }
     } else if (outcome.error && !signal?.aborted) {
+      emitObservabilityLog({
+        level: 'warn',
+        category: 'stream',
+        event: 'roundtable.turn.error',
+        node: 'roundtable.debate',
+        errorCode: 'SPEAKER_TURN_ERROR',
+        errorMessage: outcome.error,
+        meta: { masterId: master.id, turnId },
+      });
       onEvent({
         type: 'error',
         turnId,
@@ -759,8 +908,32 @@ export async function runDebateRound(options: {
     }
   }
 
+  const { roundStatus, missingSpeakers } = computeRoundOutcome(orderedIds, results);
+  emitObservabilityLog({
+    level: signal?.aborted
+      ? 'warn'
+      : roundStatus === 'complete'
+        ? 'info'
+        : roundStatus === 'partial'
+          ? 'warn'
+          : 'error',
+    category: 'stream',
+    event: signal?.aborted ? 'roundtable.aborted' : 'roundtable.complete',
+    node: 'roundtable.debate',
+    durationMs: performance.now() - roundStart,
+    meta: {
+      roomId,
+      isDebate: true,
+      debateRound: debateRoundIndex,
+      provider: providerConfig.provider,
+      roundStatus: signal?.aborted ? 'aborted' : roundStatus,
+      missingSpeakers,
+      completedCount: results.length,
+      plannedCount: orderedIds.length,
+    },
+  });
+
   if (!signal?.aborted) {
-    const { roundStatus, missingSpeakers } = computeRoundOutcome(orderedIds, results);
     onEvent({ type: 'done', roundStatus, missingSpeakers });
   }
   return results;

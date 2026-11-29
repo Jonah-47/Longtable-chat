@@ -13,6 +13,7 @@ interface SettingsModalProps {
   openaiBaseUrl: string;
   apiKeys: { gemini: string; openai: string };
   passcode: string;
+  onExportLogs?: () => void;
   onSave: (next: {
     provider: ProviderKind;
     geminiModel: string;
@@ -33,6 +34,7 @@ export function SettingsModal({
   openaiBaseUrl,
   apiKeys,
   passcode,
+  onExportLogs,
   onSave,
 }: SettingsModalProps) {
   const [draftProvider, setDraftProvider] = useState<ProviderKind>(provider);
@@ -228,6 +230,24 @@ export function SettingsModal({
               placeholder="输入访问口令（刷新页面后自动清除）"
               className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 py-2 text-sm text-[var(--ink)]"
             />
+          </div>
+        )}
+
+        {onExportLogs && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-[var(--ink)]">运行链路与存储日志</div>
+              <p className="m-0 mt-0.5 text-[11px] text-[var(--ink-dim)]">
+                导出本机请求耗时、异常状态与 IndexedDB 慢查询日志（已脱敏，不含 Key 或口令）
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onExportLogs}
+              className="shrink-0 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--accent-border)]"
+            >
+              导出排查日志
+            </button>
           </div>
         )}
 

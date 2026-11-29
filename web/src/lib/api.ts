@@ -25,8 +25,12 @@ export function buildRequestHeaders(options: {
   provider: ProviderKind;
   apiKeys: { gemini: string; openai: string };
   passcode: string;
+  requestId?: string;
 }): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (options.requestId?.trim()) {
+    headers['X-Request-Id'] = options.requestId.trim();
+  }
   const activeKey =
     options.provider === 'gemini'
       ? options.apiKeys.gemini

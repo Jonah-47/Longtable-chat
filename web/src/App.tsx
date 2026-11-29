@@ -49,6 +49,12 @@ import {
   CLIENT_SAFE_CLARIFY,
   resolveEffectiveSafetyState,
 } from './lib/safety';
+import {
+  createClientRequestId,
+  exportClientLogsNdjson,
+  recordClientLog,
+  setActiveClientRequestId,
+} from './lib/telemetry';
 import { applyDocumentTheme, cn, createId } from './lib/utils';
 import type {
   AppPreferences,
@@ -182,9 +188,43 @@ export function App() {
   useEffect(() => {
     let active = true;
     async function boot() {
+      const bootReqId = createClientRequestId('boot');
+      setActiveClientRequestId(bootReqId);
+      const mastersFetchStart = performance.now();
       const [archive, res] = await Promise.all([
         loadArchiveWithMigration(),
-        fetch('/api/masters').then((r) => r.json()),
+        fetch('/api/masters', { headers: { 'X-Request-Id': bootReqId } }).then(async (r) => {
+          const durationMs = performance.now() - mastersFetchStart;
+          const serverReqId = r.headers.get('x-request-id') || bootReqId;
+          if (!r.ok) {
+            recordClientLog({
+              level: r.status >= 500 ? 'error' : 'warn',
+              category: 'http',
+              event: r.status >= 500 ? 'http.request.server_error' : 'http.request.client_error',
+              node: 'client.fetch.masters',
+              requestId: serverReqId,
+              method: 'GET',
+              path: '/api/masters',
+              status: r.status,
+              durationMs,
+              errorCode: `HTTP_${r.status}`,
+              errorMessage: `GET /api/masters failed with ${r.status}`,
+            });
+            throw new Error(`HTTP ${r.status}`);
+          }
+          recordClientLog({
+            level: 'info',
+            category: 'http',
+            event: 'http.request.complete',
+            node: 'client.fetch.masters',
+            requestId: serverReqId,
+            method: 'GET',
+            path: '/api/masters',
+            status: r.status,
+            durationMs,
+          });
+          return r.json();
+        }),
       ]);
       if (!active) return;
 
@@ -488,6 +528,13 @@ export function App() {
         requestAnimationFrame(syncLiveState);
       };
 
+      const reqId = createClientRequestId(metaCtx.isDebate ? 'deb' : 'chat');
+      setActiveClientRequestId(reqId);
+      const reqStart = performance.now();
+      let firstTokenMs: number | undefined;
+      let resolvedReqId = reqId;
+      let httpStatus: number | undefined;
+
       try {
         const response = await fetch(endpoint, {
           method: 'POST',
@@ -495,13 +542,32 @@ export function App() {
             provider: prefsRef.current.provider,
             apiKeys,
             passcode,
+            requestId: reqId,
           }),
           signal: controller.signal,
           body: JSON.stringify(payload),
         });
 
+        httpStatus = response.status;
+        resolvedReqId = response.headers.get('x-request-id') || reqId;
+        setActiveClientRequestId(resolvedReqId);
+
         if (!response.ok) {
           const errData = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
+          recordClientLog({
+            level: response.status >= 500 ? 'error' : 'warn',
+            category: 'http',
+            event: response.status >= 500 ? 'http.request.server_error' : 'http.request.client_error',
+            node: 'client.fetch.stream',
+            requestId: resolvedReqId,
+            method: 'POST',
+            path: endpoint,
+            status: response.status,
+            durationMs: performance.now() - reqStart,
+            errorCode: typeof errData.code === 'string' ? errData.code : `HTTP_${response.status}`,
+            errorMessage: typeof errData.error === 'string' ? errData.error : `HTTP ${response.status}`,
+            meta: { provider: prefsRef.current.provider },
+          });
           if (response.status === 401 && errData.code === 'PASSCODE_REQUIRED') {
             setServerConfig((prev) => ({ ...prev, requiresPasscode: true }));
             setPasscodeOpen(true);
@@ -512,6 +578,10 @@ export function App() {
 
         const outcome = await consumeNdjsonStream(response, (event) => {
           if (runId !== runIdRef.current) return;
+
+          if (event.type === 'speaker_delta' && firstTokenMs === undefined && event.text) {
+            firstTokenMs = performance.now() - reqStart;
+          }
 
           if (event.type === 'meta') {
             if (event.speakers && event.speakers.length > 0) {
@@ -633,6 +703,26 @@ export function App() {
 
         if (runId !== runIdRef.current) return;
 
+        recordClientLog({
+          level: outcome.sawDone && outcome.roundStatus === 'complete' ? 'info' : 'warn',
+          category: 'stream',
+          event: outcome.sawDone ? 'http.stream.complete' : 'http.stream.incomplete_eof',
+          node: 'client.fetch.stream',
+          requestId: resolvedReqId,
+          method: 'POST',
+          path: endpoint,
+          status: httpStatus ?? 200,
+          durationMs: performance.now() - reqStart,
+          firstTokenMs,
+          meta: {
+            provider: prefsRef.current.provider,
+            roundStatus: outcome.roundStatus,
+            sawDone: outcome.sawDone,
+            completedSpeakers: outcome.completedSpeakers,
+            missingSpeakers: outcome.missingSpeakers,
+          },
+        });
+
         const extraInterrupted = flushLiveAsInterrupted();
         const remainingMissing =
           outcome.missingSpeakers.length > 0
@@ -667,6 +757,20 @@ export function App() {
         }
       } catch (err) {
         if ((err as Error).name === 'AbortError') {
+          recordClientLog({
+            level: 'warn',
+            category: 'stream',
+            event: 'http.stream.aborted',
+            node: 'client.fetch.stream',
+            requestId: resolvedReqId,
+            method: 'POST',
+            path: endpoint,
+            status: httpStatus,
+            durationMs: performance.now() - reqStart,
+            firstTokenMs,
+            errorCode: 'CLIENT_ABORTED',
+            errorMessage: 'Stream aborted by user or session switch',
+          });
           // Only persist interrupted fragments when user explicitly pressed Stop
           // (never resurrect deleted sessions or overwrite a replacement send).
           if (explicitStopRunIdRef.current === runId) {
@@ -681,6 +785,22 @@ export function App() {
             }
           }
         } else if (runId === runIdRef.current) {
+          if (httpStatus === undefined || httpStatus < 400) {
+            recordClientLog({
+              level: 'error',
+              category: 'stream',
+              event: 'http.stream.error',
+              node: 'client.fetch.stream',
+              requestId: resolvedReqId,
+              method: 'POST',
+              path: endpoint,
+              status: httpStatus,
+              durationMs: performance.now() - reqStart,
+              firstTokenMs,
+              errorCode: err instanceof Error ? err.name : 'FETCH_ERROR',
+              errorMessage: err instanceof Error ? err.message : String(err),
+            });
+          }
           const extra = flushLiveAsInterrupted();
           const remainingMissing = plannedSpeakers.filter((id) => !completedSpeakerIds.has(id));
           if (extra.length > 0 || remainingMissing.length > 0) {
@@ -1542,6 +1662,21 @@ export function App() {
             openaiBaseUrl={prefs.openaiBaseUrl}
             apiKeys={apiKeys}
             passcode={passcode}
+            onExportLogs={() => {
+              void exportClientLogsNdjson().then(({ ndjson, count }) => {
+                const stamp = new Date().toISOString().slice(0, 10);
+                const blob = new Blob([ndjson || ''], {
+                  type: 'application/x-ndjson;charset=utf-8',
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `longtable-observability-${stamp}.ndjson`;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                showToast(`已导出 ${count} 条链路与存储日志（NDJSON）`);
+              });
+            }}
             onSave={(next) => {
               setApiKeys(next.apiKeys);
               setPasscode(next.passcode);
