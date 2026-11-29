@@ -12,7 +12,7 @@ export type DnsLookupFn = (
 ) => Promise<Array<{ address: string; family: number }>>;
 
 export function getDefaultGeminiModel(): string {
-  return process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
+  return process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
 }
 
 export function getDefaultOpenAiBaseUrl(): string {
@@ -393,7 +393,9 @@ export async function generateWithProvider(options: {
       return await callGeminiModel(model, timeoutMs);
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      const isTransientOverload = /\b503\b|UNAVAILABLE|high demand|overloaded/i.test(errMsg);
+      const isTransientOverload =
+        /\b503\b|UNAVAILABLE|high demand|overloaded/i.test(errMsg) ||
+        (err instanceof Error && err.name === 'AbortError' && !signal?.aborted);
       const remainingMs = timeoutMs - (Date.now() - startedAt);
       if (isTransientOverload && model !== GEMINI_TRANSIENT_FALLBACK_MODEL && remainingMs >= 3_000) {
         try {

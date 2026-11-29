@@ -43,7 +43,7 @@ npm run dev
 ### 三种模型后端
 
 1. **离线演示模式（默认，开箱即用）**：无需任何 API Key，内置针对常见心理学议题（拖延、梦境、亲密关系、焦虑、职业意义、自卑、愤怒等）的 5 大师差异化回应与互相交锋逻辑。
-2. **Google Gemini API**：采用官方最新 `@google/genai` SDK（Interactions API），默认模型 `gemini-4-hydrogen`。可在右上角「模型设置」填入 Key（仅保存在当前页面内存，刷新/关闭即清除），或复制 `.env.example` 为 `.env.local` 配置 `GEMINI_API_KEY`。
+2. **Google Gemini API**：采用官方最新 `@google/genai` SDK（Interactions API），默认模型 `gemini-3.5-flash-lite`（针对多人串行圆桌的低延迟响应；设置中也可切换 `gemini-4-hydrogen` / `gemini-4-argon`）。可在右上角「模型设置」填入 Key（仅保存在当前页面内存，刷新/关闭即清除），或复制 `.env.example` 为 `.env.local` 配置 `GEMINI_API_KEY`。
 3. **OpenAI 兼容接口**：支持 OpenAI、DeepSeek、OpenRouter 或本机 Ollama / LM Studio（如 `http://127.0.0.1:11434/v1`）。
 
 ### 核心功能
