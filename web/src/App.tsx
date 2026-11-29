@@ -1500,7 +1500,7 @@ export function App() {
               {toast && (
                 <div
                   role="status"
-                  className="fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--border-strong)] bg-[var(--ink)] px-4 py-2 text-xs text-[var(--canvas)] shadow-[var(--shadow-float)]"
+                  className="fixed top-16 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-full border border-[var(--border-strong)] bg-[var(--ink)] px-4 py-2 text-xs text-[var(--canvas)] shadow-[var(--shadow-float)]"
                 >
                   <span>{toast.text}</span>
                   {toast.undo && (
