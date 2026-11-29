@@ -29,8 +29,8 @@ import type {
 
 export type EventCallback = (event: StreamEvent) => void;
 
-const DEFAULT_ROUND_BUDGET_MS = 50_000;
-const DEFAULT_TURN_TIMEOUT_MS = 22_000;
+const DEFAULT_ROUND_BUDGET_MS = 55_000;
+const DEFAULT_TURN_TIMEOUT_MS = 26_000;
 
 function makeTurnId(masterId: MasterId, idx: number): string {
   return `t_${Date.now().toString(36)}_${idx}_${masterId}_${Math.random().toString(36).slice(2, 5)}`;

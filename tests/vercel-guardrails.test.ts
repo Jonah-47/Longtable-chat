@@ -707,8 +707,8 @@ test('3-tier safety routing separates academic Camus/Dazai discussion, ambiguous
     if (prevModel !== undefined) process.env.GEMINI_MODEL = prevModel;
   }
   const hCfg = buildGeminiGenerationConfig('gemini-4-hydrogen', 210);
-  assert.equal(hCfg.thinking_level, 'low');
-  assert.ok(Number(hCfg.max_output_tokens) >= 1024);
+  assert.equal(hCfg.thinking_level, 'high');
+  assert.ok(Number(hCfg.max_output_tokens) >= 4096);
   const liteCfg = buildGeminiGenerationConfig('gemini-3.5-flash-lite', 210);
   assert.equal(liteCfg.thinking_level, 'minimal');
   assert.equal(liteCfg.max_output_tokens, 210);

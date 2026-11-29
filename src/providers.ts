@@ -25,11 +25,11 @@ export function buildGeminiGenerationConfig(
   maxOutputTokens: number,
 ): Record<string, unknown> {
   if (targetModel.startsWith('gemini-4-')) {
-    // Gemini 4 models require thinking_level 'low' (not 'minimal') and count thought tokens inside max_output_tokens
+    // Gemini 4 models with thinking_level 'high' can use 1500-3000+ thought tokens inside max_output_tokens
     return {
-      max_output_tokens: Math.max(maxOutputTokens, 1024),
+      max_output_tokens: Math.max(maxOutputTokens, 4096),
       temperature: 0.9,
-      thinking_level: 'low',
+      thinking_level: 'high',
     };
   }
   const cfg: Record<string, unknown> = {
@@ -534,7 +534,7 @@ export async function generateWithProvider(options: {
 }): Promise<string> {
   const { config, systemPrompt, userPrompt, signal, onDelta } = options;
   const fetchFn = options.fetchImpl ?? fetch;
-  const timeoutMs = Math.max(1_500, Math.min(options.timeoutMs ?? 14_000, 35_000));
+  const timeoutMs = Math.max(1_500, Math.min(options.timeoutMs ?? 26_000, 45_000));
   const maxOutputTokens = Math.max(80, Math.min(options.maxOutputTokens ?? 220, 480));
 
   if (config.provider === 'gemini') {
