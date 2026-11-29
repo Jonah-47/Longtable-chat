@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#11100f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="维也纳圆桌" />
+    <title>维也纳圆桌 · 心理学大师多人沙龙</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button
+            id="menuToggleBtn"
+            class="icon-btn mobile-only"
+            type="button"
+            aria-label="打开大师阵容与会话侧栏"
+            aria-expanded="false"
+          >
+            ☰
+          </button>
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">Ψ</span>
+            <div>
+              <h1 class="brand-title">维也纳圆桌</h1>
+              <p class="brand-subtitle">心理学大师多人同屏沙龙</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-controls">
+          <div class="mode-switch" role="group" aria-label="圆桌对话模式">
+            <button
+              type="button"
+              id="modeRoundtableBtn"
+              class="mode-btn active"
+              data-mode="roundtable"
+              aria-pressed="true"
+              title="大师依次发言，后位会回应或交锋前位的观点"
+            >
+              圆桌交锋
+            </button>
+            <button
+              type="button"
+              id="modeParallelBtn"
+              class="mode-btn"
+              data-mode="parallel"
+              aria-pressed="false"
+              title="在席大师并行独立回应你的问题"
+            >
+              平行齐答
+            </button>
+          </div>
+
+          <button type="button" id="providerBadgeBtn" class="pill-btn" title="配置模型与 API Key">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="providerBadgeLabel">离线演示</span>
+          </button>
+
+          <button type="button" id="exportBtn" class="ghost-btn" title="导出当前圆桌记录为 Markdown">
+            导出
+          </button>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <div id="drawerBackdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+
+        <aside id="sidebar" class="sidebar" aria-label="在席大师与会话管理">
+          <section class="sidebar-section">
+            <div class="section-header">
+              <h2>在席大师</h2>
+              <span id="activeCountLabel" class="muted-meta">已选 3/5</span>
+            </div>
+            <p class="section-hint">点击勾选上场大师；输入框用 <code>@姓名</code> 可单点追问。</p>
+            <div id="masterRoster" class="master-roster"></div>
+          </section>
+
+          <section class="sidebar-section sessions-section">
+            <div class="section-header">
+              <h2>沙龙记录</h2>
+              <button type="button" id="newSessionBtn" class="text-btn">+ 新对话</button>
+            </div>
+            <div id="sessionList" class="session-list"></div>
+          </section>
+
+          <footer class="sidebar-footer">
+            <p id="disclaimerText" class="disclaimer-box"></p>
+          </footer>
+        </aside>
+
+        <main class="chat-stage">
+          <div id="chatScroll" class="chat-scroll" aria-live="polite">
+            <section id="welcomeView" class="welcome-view">
+              <div class="welcome-eyebrow">VIENNA SALON · MULTI-PERSPECTIVE DIALOGUE</div>
+              <h2 class="welcome-title">把一个困扰摆上圆桌，<br />听不同学派在同一张桌子上交锋。</h2>
+              <p class="welcome-desc">
+                默认由<strong>弗洛伊德</strong>、<strong>荣格</strong>、<strong>阿德勒</strong>三位深度心理学大师同席对谈；你也可以随时在左侧请<strong>罗杰斯</strong>或<strong>弗兰克尔</strong>入座，或用 <code>@大师名</code> 单独发问。
+              </p>
+
+              <div class="starter-grid" id="starterGrid">
+                <button
+                  type="button"
+                  class="starter-card"
+                  data-prompt="我明知道一件很重要的事必须推进，却总是一拖再拖，拖到最后又陷入强烈的自责和自我怀疑。"
+                >
+                  <span class="starter-tag">拖延与自我怀疑</span>
+                  <span class="starter-text">明知重要却一拖再拖，拖完又陷入强烈自责</span>
+                </button>
+                <button
+                  type="button"
+                  class="starter-card"
+                  data-prompt="我最近反复梦到自己在一条没有尽头的走廊里赶考，门怎么推都打不开，醒来心里空落落的。"
+                >
+                  <span class="starter-tag">反复出现的梦境</span>
+                  <span class="starter-text">反复梦到赶考却推不开门，醒来莫名心慌</span>
+                </button>
+                <button
+                  type="button"
+                  class="starter-card"
+                  data-prompt="在亲密关系和工作里，我总是忍不住先照顾别人的情绪，害怕拒绝别人，可事后又觉得很委屈、想逃离。"
+                >
+                  <span class="starter-tag">讨好与关系边界</span>
+                  <span class="starter-text">总忍不住照顾别人情绪、不敢拒绝，事后又委屈</span>
+                </button>
+                <button
+                  type="button"
+                  class="starter-card"
+                  data-prompt="现在的工作看起来很稳定体面，但我每天都觉得像在演一个不属于自己的角色，越来越感受不到意义。"
+                >
+                  <span class="starter-tag">职业倦怠与意义感</span>
+                  <span class="starter-text">外在体面稳定，内心却像在演戏、找不到意义</span>
+                </button>
+              </div>
+            </section>
+
+            <div id="messageList" class="message-list"></div>
+          </div>
+
+          <div id="debateBar" class="debate-bar hidden">
+            <span class="debate-hint">想看他们在分歧点上针锋相对？</span>
+            <button type="button" id="debateBtn" class="debate-btn">
+              ⚡ 让在席大师继续交锋一轮
+            </button>
+          </div>
+
+          <section class="composer-wrap" aria-label="发言输入区">
+            <div id="passcodeBar" class="passcode-bar hidden" role="region" aria-label="沙龙访问口令">
+              <label for="passcodeQuickInput" class="passcode-label">🔐 沙龙访问口令</label>
+              <input
+                id="passcodeQuickInput"
+                class="passcode-input"
+                type="password"
+                autocomplete="off"
+                placeholder="输入朋友分享的访问口令（仅暂存当前页面内存）"
+              />
+              <span id="passcodeStatus" class="passcode-status">未填写</span>
+            </div>
+            <div class="mention-bar" id="mentionBar" aria-label="快捷点名大师"></div>
+            <form id="chatForm" class="composer-form">
+              <textarea
+                id="messageInput"
+                class="composer-input"
+                rows="2"
+                maxlength="4000"
+                placeholder="写下你想讨论的困惑、梦境或关系难题…（Enter 发送，Shift+Enter 换行，输入 @大师名 可单独点名）"
+              ></textarea>
+              <div class="composer-actions">
+                <button type="button" id="stopBtn" class="stop-btn hidden">停止</button>
+                <button type="submit" id="sendBtn" class="send-btn">发送入座</button>
+              </div>
+            </form>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="settingsTitle">模型与接口设置</h2>
+          <button type="button" id="closeSettingsBtn" class="icon-btn" aria-label="关闭设置">✕</button>
+        </div>
+
+        <form id="settingsForm" class="modal-body">
+          <div class="field-group">
+            <label for="providerSelect">对话后端</label>
+            <select id="providerSelect">
+              <option value="demo">离线演示模式（内置深度模拟，无需 API Key）</option>
+              <option value="gemini">Google Gemini API（@google/genai）</option>
+              <option value="openai">OpenAI 兼容接口（OpenAI / DeepSeek / Ollama 等）</option>
+            </select>
+            <p id="serverKeyHint" class="field-hint"></p>
+          </div>
+
+          <div id="geminiFields" class="provider-fields hidden">
+            <div class="field-group">
+              <label for="geminiModelInput">Gemini 模型</label>
+              <input id="geminiModelInput" type="text" placeholder="gemini-4-hydrogen" list="geminiModelPresets" />
+              <datalist id="geminiModelPresets">
+                <option value="gemini-4-hydrogen"></option>
+                <option value="gemini-4-argon"></option>
+                <option value="gemini-4-neon"></option>
+                <option value="gemini-3.5-flash-lite"></option>
+              </datalist>
+            </div>
+            <div class="field-group">
+              <label for="geminiKeyInput">Gemini API Key（可选，留空则使用服务端环境变量）</label>
+              <input id="geminiKeyInput" type="password" autocomplete="off" placeholder="AIza..." />
+            </div>
+          </div>
+
+          <div id="passcodeFieldGroup" class="field-group hidden">
+            <label for="passcodeSettingsInput">沙龙访问口令</label>
+            <input
+              id="passcodeSettingsInput"
+              type="password"
+              autocomplete="off"
+              placeholder="输入访问口令（刷新页面后自动清除）"
+            />
+          </div>
+
+          <div id="openaiFields" class="provider-fields hidden">
+            <div class="field-group">
+              <label for="openaiBaseUrlInput">Base URL</label>
+              <input id="openaiBaseUrlInput" type="url" placeholder="https://api.openai.com/v1" />
+              <p id="openaiBaseUrlHint" class="field-hint">
+                支持标准 OpenAI 兼容接口（如 https://api.deepseek.com/v1 或本机 http://127.0.0.1:11434/v1）。
+              </p>
+            </div>
+            <div class="field-group">
+              <label for="openaiModelInput">模型名称</label>
+              <input id="openaiModelInput" type="text" placeholder="gpt-4o-mini" />
+            </div>
+            <div class="field-group">
+              <label for="openaiKeyInput">API Key（可选，本机 Ollama 或服务端已配时可留空）</label>
+              <input id="openaiKeyInput" type="password" autocomplete="off" placeholder="sk-..." />
+            </div>
+          </div>
+
+          <p class="security-note">
+            隐私保护：你在页面填写的 Key 仅暂存于当前页面内存，刷新或关闭页面即自动清除，不会写入本地存储、代码仓库或会话导出记录。
+          </p>
+
+          <div class="modal-footer">
+            <button type="button" id="cancelSettingsBtn" class="ghost-btn">取消</button>
+            <button type="submit" class="send-btn">保存设置</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Master Profile Detail Modal -->
+    <div id="profileModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <h2 id="profileModalTitle"></h2>
+            <p id="profileModalMeta" class="muted-meta"></p>
+          </div>
+          <button type="button" id="closeProfileBtn" class="icon-btn" aria-label="关闭大师介绍">✕</button>
+        </div>
+        <div id="profileModalBody" class="modal-body"></div>
+      </div>
+    </div>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>
