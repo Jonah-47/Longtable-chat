@@ -1,12 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#141210" />
-  <circle cx="256" cy="256" r="196" fill="none" stroke="#c9a66b" stroke-width="14" stroke-opacity="0.85" />
-  <text
-    x="256"
-    y="328"
-    text-anchor="middle"
-    font-family="Georgia, 'Noto Serif SC', serif"
-    font-size="250"
-    fill="#c9a66b"
-  >Ψ</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1d1e22"/>
+      <stop offset="100%" stop-color="#0f1013"/>
+    </linearGradient>
+    <linearGradient id="table" x1="128" y1="210" x2="384" y2="302" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#d7dce6" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect x="116" y="216" width="280" height="80" rx="40" fill="url(#table)"/>
+  <circle cx="176" cy="156" r="24" fill="#ffffff" fill-opacity="0.92"/>
+  <circle cx="256" cy="144" r="26" fill="#3b8eff"/>
+  <circle cx="336" cy="156" r="24" fill="#ffffff" fill-opacity="0.92"/>
+  <circle cx="196" cy="356" r="22" fill="#ffffff" fill-opacity="0.72"/>
+  <circle cx="316" cy="356" r="22" fill="#ffffff" fill-opacity="0.72"/>
 </svg>

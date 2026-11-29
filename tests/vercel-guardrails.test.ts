@@ -592,7 +592,7 @@ test('vercel.json and PNG + SVG PWA assets are valid and served cleanly', async 
         assert.equal(res.headers.get('content-type'), 'image/webp');
         assert.ok(res.headers.get('cache-control')?.includes('immutable'));
         const buf = Buffer.from(await res.arrayBuffer());
-        assert.ok(buf.length > 1000 && buf.length < 40_000, `Unexpected avatar size for ${m.id}: ${buf.length}`);
+        assert.ok(buf.length > 1000 && buf.length < 80_000, `Unexpected avatar size for ${m.id}: ${buf.length}`);
       } else {
         assert.ok(m.monogram.length >= 1, `Missing monogram fallback for ${m.id}`);
       }

@@ -224,6 +224,8 @@ const state = {
   mentionMatches: [],
   mentionSelectedIndex: 0,
   mentionTokenStart: -1,
+  passcodeBarOpen: false,
+  mobileMoreOpen: false,
 };
 
 const el = {
@@ -234,6 +236,8 @@ const el = {
   seatedTriggerBtn: document.getElementById('seatedTriggerBtn'),
   topbarAvatarCluster: document.getElementById('topbarAvatarCluster'),
   topbarSeatedNames: document.getElementById('topbarSeatedNames'),
+  mobileMoreBtn: document.getElementById('mobileMoreBtn'),
+  topbarControls: document.getElementById('topbarControls'),
   modeRoundtableBtn: document.getElementById('modeRoundtableBtn'),
   modeParallelBtn: document.getElementById('modeParallelBtn'),
   providerBadgeBtn: document.getElementById('providerBadgeBtn'),
@@ -263,6 +267,9 @@ const el = {
   passcodeBar: document.getElementById('passcodeBar'),
   passcodeQuickInput: document.getElementById('passcodeQuickInput'),
   passcodeStatus: document.getElementById('passcodeStatus'),
+  passcodeDoneBtn: document.getElementById('passcodeDoneBtn'),
+  passcodePillBtn: document.getElementById('passcodePillBtn'),
+  passcodePillText: document.getElementById('passcodePillText'),
   mentionBar: document.getElementById('mentionBar'),
   mentionPopover: document.getElementById('mentionPopover'),
   chatForm: document.getElementById('chatForm'),
@@ -563,6 +570,43 @@ function applyTheme(theme) {
   }
 }
 
+function createIconSvg(kind, size = 14) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', kind === 'check' ? '2.2' : '1.7');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const add = (tag, attrs) => {
+    const node = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    svg.appendChild(node);
+  };
+
+  if (kind === 'check') {
+    add('path', { d: 'M5 10.4 8.4 13.8 15.2 6.6' });
+  } else if (kind === 'info') {
+    add('circle', { cx: '10', cy: '10', r: '7.2' });
+    add('line', { x1: '10', y1: '9.4', x2: '10', y2: '13.8' });
+    add('circle', { cx: '10', cy: '6.6', r: '0.8', fill: 'currentColor', stroke: 'none' });
+  } else if (kind === 'close') {
+    add('path', { d: 'M5.5 5.5 14.5 14.5M14.5 5.5l-9 9' });
+  } else if (kind === 'reply') {
+    add('path', { d: 'M4.5 5.5v4.8a2.2 2.2 0 0 0 2.2 2.2h8.5' });
+    add('path', { d: 'M12.2 9.5 15.2 12.5 12.2 15.5' });
+  } else if (kind === 'chevron') {
+    add('path', { d: 'M7.5 5.2 12.5 10l-5 4.8' });
+  }
+
+  return svg;
+}
+
 function createAvatarElement(masterLike, options = {}) {
   const wrap = document.createElement('span');
   wrap.className = `avatar${options.sizeClass ? ` ${options.sizeClass}` : ''}`;
@@ -692,9 +736,21 @@ function renderWelcomeView() {
       .map((id) => state.masters.find((m) => m.id === id))
       .filter(Boolean);
     for (const m of seated.slice(0, 5)) {
-      el.welcomeAvatarCluster.appendChild(
-        createAvatarElement(m, { sizePx: 48, eager: true, decorative: true }),
+      const cardBtn = document.createElement('button');
+      cardBtn.type = 'button';
+      cardBtn.className = 'welcome-portrait-item';
+      cardBtn.style.setProperty('--master-accent', m.accentColor || '#005dce');
+      cardBtn.title = `查看 ${m.name} 简介`;
+      cardBtn.setAttribute('aria-label', `查看 ${m.name} 简介`);
+      cardBtn.appendChild(
+        createAvatarElement(m, { sizeClass: 'avatar-hero', sizePx: 88, eager: true, decorative: true }),
       );
+      const caption = document.createElement('span');
+      caption.className = 'welcome-portrait-name';
+      caption.textContent = m.shortName;
+      cardBtn.appendChild(caption);
+      cardBtn.addEventListener('click', () => openProfileModal(m));
+      el.welcomeAvatarCluster.appendChild(cardBtn);
     }
   }
 
@@ -758,7 +814,15 @@ function renderWelcomeView() {
       btn.type = 'button';
       btn.className = 'starter-chip';
       btn.dataset.prompt = prompt;
-      btn.textContent = prompt;
+      const textSpan = document.createElement('span');
+      textSpan.className = 'starter-chip-text';
+      textSpan.textContent = prompt;
+      const arrow = document.createElement('span');
+      arrow.className = 'starter-chip-arrow';
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.appendChild(createIconSvg('chevron', 14));
+      btn.appendChild(textSpan);
+      btn.appendChild(arrow);
       el.starterGrid.appendChild(btn);
     }
   }
@@ -961,7 +1025,7 @@ function renderRosterModal() {
     const check = document.createElement('span');
     check.className = 'master-check';
     check.setAttribute('aria-hidden', 'true');
-    check.textContent = isActive ? '✓' : '';
+    if (isActive) check.appendChild(createIconSvg('check', 11));
 
     toggleBtn.appendChild(avatar);
     toggleBtn.appendChild(meta);
@@ -996,7 +1060,7 @@ function renderRosterModal() {
     const infoBtn = document.createElement('button');
     infoBtn.type = 'button';
     infoBtn.className = 'master-info-btn';
-    infoBtn.textContent = 'ⓘ';
+    infoBtn.appendChild(createIconSvg('info', 14));
     infoBtn.title = `查看 ${master.shortName} 的资料`;
     infoBtn.setAttribute('aria-label', `查看 ${master.name} 介绍`);
     infoBtn.addEventListener('click', () => openProfileModal(master));
@@ -1181,7 +1245,7 @@ function renderSessions() {
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'session-delete-btn';
-    delBtn.textContent = '✕';
+    delBtn.appendChild(createIconSvg('close', 12));
     delBtn.title = '删除此会话';
     delBtn.setAttribute('aria-label', `删除会话 ${session.title}`);
     delBtn.addEventListener('click', () => {
@@ -1236,7 +1300,7 @@ function buildMasterBubbleRow(turn, options = {}) {
       monogram: turn.monogram || master?.monogram || '长',
       shortName: turn.shortName || master?.shortName,
     },
-    { sizeClass: 'avatar-sm', sizePx: 32, eager: true, decorative: true },
+    { sizeClass: 'avatar-sm', sizePx: 36, eager: true, decorative: true },
   );
   avatarBtn.appendChild(avatar);
   if (master) {
@@ -1272,19 +1336,26 @@ function buildMasterBubbleRow(turn, options = {}) {
   bubble.className = 'msg-master-bubble';
 
   if (turn.replyTo && turn.replyTo.excerpt) {
+    const quoteEl = document.createElement(turn.replyTo.turnId ? 'button' : 'div');
     if (turn.replyTo.turnId) {
-      const quoteBtn = document.createElement('button');
-      quoteBtn.type = 'button';
-      quoteBtn.className = 'reply-quote-btn';
-      quoteBtn.textContent = `↳ ${turn.replyTo.shortName}：「${turn.replyTo.excerpt}」`;
-      quoteBtn.addEventListener('click', () => jumpToTurn(turn.replyTo.turnId));
-      bubble.appendChild(quoteBtn);
+      quoteEl.type = 'button';
+      quoteEl.className = 'reply-quote-btn';
+      quoteEl.addEventListener('click', () => jumpToTurn(turn.replyTo.turnId));
     } else {
-      const quoteDiv = document.createElement('div');
-      quoteDiv.className = 'reply-quote-static';
-      quoteDiv.textContent = `↳ ${turn.replyTo.shortName}：「${turn.replyTo.excerpt}」`;
-      bubble.appendChild(quoteDiv);
+      quoteEl.className = 'reply-quote-static';
     }
+    const quoteHead = document.createElement('span');
+    quoteHead.className = 'reply-quote-head';
+    quoteHead.appendChild(createIconSvg('reply', 11));
+    quoteHead.appendChild(document.createTextNode(`回复 ${turn.replyTo.shortName}`));
+
+    const quoteExcerpt = document.createElement('span');
+    quoteExcerpt.className = 'reply-quote-excerpt';
+    quoteExcerpt.textContent = `「${turn.replyTo.excerpt}」`;
+
+    quoteEl.appendChild(quoteHead);
+    quoteEl.appendChild(quoteExcerpt);
+    bubble.appendChild(quoteEl);
   }
 
   const body = document.createElement('div');
@@ -1433,14 +1504,30 @@ function abortActiveStream() {
 
 function syncPasscodeUI() {
   const required = Boolean(state.serverConfig.requiresPasscode);
-  el.passcodeBar?.classList.toggle('hidden', !required);
+  const filled = Boolean(state.passcode.trim());
+  if (!required) {
+    state.passcodeBarOpen = false;
+  }
+  el.passcodePillBtn?.classList.toggle('hidden', !required);
+  el.passcodePillBtn?.classList.toggle('is-filled', filled);
+  el.passcodePillBtn?.setAttribute('aria-expanded', String(required && state.passcodeBarOpen));
+  if (el.passcodePillText) {
+    el.passcodePillText.textContent = filled ? '口令已填' : '输入口令';
+  }
+  el.passcodeBar?.classList.toggle('hidden', !(required && state.passcodeBarOpen));
   el.passcodeFieldGroup?.classList.toggle('hidden', !required);
   if (el.passcodeQuickInput && el.passcodeQuickInput.value !== state.passcode) {
     el.passcodeQuickInput.value = state.passcode;
   }
   if (el.passcodeStatus) {
-    el.passcodeStatus.textContent = state.passcode.trim() ? '已填写（仅存内存）' : '未填写';
+    el.passcodeStatus.textContent = filled ? '已填写（仅存内存）' : '未填写';
   }
+}
+
+function autoResizeMessageInput() {
+  if (!el.messageInput) return;
+  el.messageInput.style.height = 'auto';
+  el.messageInput.style.height = `${Math.min(el.messageInput.scrollHeight, 140)}px`;
 }
 
 function buildRequestHeaders() {
@@ -1718,6 +1805,7 @@ async function sendUserMessage(rawText) {
   touchSession(session);
 
   el.messageInput.value = '';
+  autoResizeMessageInput();
   state.autoScrollLocked = true;
   renderRoomList();
   renderSessions();
@@ -1806,6 +1894,7 @@ async function sendUserMessage(rawText) {
       const errData = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
       if (response.status === 401 && errData.code === 'PASSCODE_REQUIRED') {
         state.serverConfig.requiresPasscode = true;
+        state.passcodeBarOpen = true;
         syncPasscodeUI();
         el.passcodeQuickInput?.focus();
       }
@@ -1862,6 +1951,7 @@ async function triggerDebateRound() {
       const errData = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
       if (response.status === 401 && errData.code === 'PASSCODE_REQUIRED') {
         state.serverConfig.requiresPasscode = true;
+        state.passcodeBarOpen = true;
         syncPasscodeUI();
         el.passcodeQuickInput?.focus();
       }
@@ -2082,6 +2172,7 @@ function closeProfileModal() {
 }
 
 function openMobileDrawer() {
+  closeMobileMoreMenu();
   el.sidebar?.classList.add('open');
   el.drawerBackdrop?.classList.remove('hidden');
   el.menuToggleBtn?.setAttribute('aria-expanded', 'true');
@@ -2091,6 +2182,19 @@ function closeMobileDrawer() {
   el.sidebar?.classList.remove('open');
   el.drawerBackdrop?.classList.add('hidden');
   el.menuToggleBtn?.setAttribute('aria-expanded', 'false');
+}
+
+function openMobileMoreMenu() {
+  state.mobileMoreOpen = true;
+  el.topbarControls?.classList.add('mobile-popover-open');
+  el.mobileMoreBtn?.setAttribute('aria-expanded', 'true');
+}
+
+function closeMobileMoreMenu() {
+  if (!state.mobileMoreOpen) return;
+  state.mobileMoreOpen = false;
+  el.topbarControls?.classList.remove('mobile-popover-open');
+  el.mobileMoreBtn?.setAttribute('aria-expanded', 'false');
 }
 
 function bindEvents() {
@@ -2127,16 +2231,30 @@ function bindEvents() {
     if (e.target === el.rosterModal) closeRosterModal();
   });
 
+  el.mobileMoreBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (state.mobileMoreOpen) closeMobileMoreMenu();
+    else openMobileMoreMenu();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!state.mobileMoreOpen) return;
+    if (el.topbarControls?.contains(e.target) || el.mobileMoreBtn?.contains(e.target)) return;
+    closeMobileMoreMenu();
+  });
+
   el.modeRoundtableBtn?.addEventListener('click', () => {
     state.mode = 'roundtable';
     persistPrefs();
     updateModeButtons();
+    closeMobileMoreMenu();
   });
 
   el.modeParallelBtn?.addEventListener('click', () => {
     state.mode = 'parallel';
     persistPrefs();
     updateModeButtons();
+    closeMobileMoreMenu();
   });
 
   el.themeAppleBtn?.addEventListener('click', () => {
@@ -2152,9 +2270,13 @@ function bindEvents() {
   el.themeQuickToggleBtn?.addEventListener('click', () => {
     applyTheme(state.theme === 'apple' ? 'vienna' : 'apple');
     persistPrefs();
+    closeMobileMoreMenu();
   });
 
-  el.providerBadgeBtn?.addEventListener('click', openSettingsModal);
+  el.providerBadgeBtn?.addEventListener('click', () => {
+    closeMobileMoreMenu();
+    openSettingsModal();
+  });
   el.closeSettingsBtn?.addEventListener('click', closeSettingsModal);
   el.cancelSettingsBtn?.addEventListener('click', closeSettingsModal);
   el.providerSelect?.addEventListener('change', syncSettingsFieldsVisibility);
@@ -2181,10 +2303,31 @@ function bindEvents() {
     closeSettingsModal();
   });
 
+  el.passcodePillBtn?.addEventListener('click', () => {
+    state.passcodeBarOpen = !state.passcodeBarOpen;
+    syncPasscodeUI();
+    if (state.passcodeBarOpen) {
+      el.passcodeQuickInput?.focus();
+    }
+  });
+
+  el.passcodeDoneBtn?.addEventListener('click', () => {
+    state.passcodeBarOpen = false;
+    syncPasscodeUI();
+    el.messageInput?.focus();
+  });
+
   el.passcodeQuickInput?.addEventListener('input', (e) => {
     state.passcode = e.target.value.trim();
-    if (el.passcodeStatus) {
-      el.passcodeStatus.textContent = state.passcode ? '已填写（仅存内存）' : '未填写';
+    syncPasscodeUI();
+  });
+
+  el.passcodeQuickInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      state.passcodeBarOpen = false;
+      syncPasscodeUI();
+      el.messageInput?.focus();
     }
   });
 
@@ -2211,6 +2354,7 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       hideMentionPopover();
+      closeMobileMoreMenu();
       closeProfileModal();
       closeSettingsModal();
       closeRosterModal();
@@ -2249,7 +2393,10 @@ function bindEvents() {
     el.messageInput?.focus();
   });
 
-  el.exportBtn?.addEventListener('click', exportCurrentSessionMarkdown);
+  el.exportBtn?.addEventListener('click', () => {
+    closeMobileMoreMenu();
+    exportCurrentSessionMarkdown();
+  });
   el.debateBtn?.addEventListener('click', triggerDebateRound);
 
   el.starterGrid?.addEventListener('click', (e) => {
@@ -2266,7 +2413,10 @@ function bindEvents() {
     sendUserMessage(el.messageInput.value);
   });
 
-  el.messageInput?.addEventListener('input', updateMentionAutocomplete);
+  el.messageInput?.addEventListener('input', () => {
+    autoResizeMessageInput();
+    updateMentionAutocomplete();
+  });
   el.messageInput?.addEventListener('blur', () => {
     setTimeout(hideMentionPopover, 120);
   });
