@@ -50,6 +50,6 @@ npm test            # 运行全部自动化测试
 ### 模型后端与 Vercel 环境变量
 
 - **离线演示模式**：开箱即用，无需 API Key，支持全部 40 位人物的离线短句模拟。
-- **Google Gemini API**：采用官方 `@google/genai` SDK（Interactions 流式 API），默认 `gemini-3.5-flash-lite`。可配置 `.env.local` 或 Vercel 环境变量 `GEMINI_API_KEY`。
+- **Google Gemini API**：采用官方 `@google/genai` SDK（Interactions 流式 API），默认 `gemini-4-hydrogen`（遇瞬时 503 过载时自动首字前降级 `gemini-3.5-flash-lite`）。可配置 `.env.local` 或 Vercel 环境变量 `GEMINI_API_KEY`。
 - **OpenAI 兼容接口**：支持 OpenAI、DeepSeek、OpenRouter 或本机 Ollama（公网环境自动启用 HTTPS + 公网 DNS SSRF 校验）。
 - **访问口令**：公网分享时建议在 Vercel 设置 `ACCESS_PASSWORD`（仅在页面内存暂存，刷新即清空）。

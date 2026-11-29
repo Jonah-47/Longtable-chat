@@ -17,7 +17,29 @@ export type DnsLookupFn = (
 ) => Promise<Array<{ address: string; family: number }>>;
 
 export function getDefaultGeminiModel(): string {
-  return process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+  return process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
+}
+
+export function buildGeminiGenerationConfig(
+  targetModel: string,
+  maxOutputTokens: number,
+): Record<string, unknown> {
+  if (targetModel.startsWith('gemini-4-')) {
+    // Gemini 4 models require thinking_level 'low' (not 'minimal') and count thought tokens inside max_output_tokens
+    return {
+      max_output_tokens: Math.max(maxOutputTokens, 1024),
+      temperature: 0.9,
+      thinking_level: 'low',
+    };
+  }
+  const cfg: Record<string, unknown> = {
+    max_output_tokens: maxOutputTokens,
+    temperature: 0.9,
+  };
+  if (targetModel.startsWith('gemini-3.5-')) {
+    cfg.thinking_level = 'minimal';
+  }
+  return cfg;
 }
 
 export function getDefaultOpenAiBaseUrl(): string {
@@ -535,13 +557,7 @@ export async function generateWithProvider(options: {
         ? AbortSignal.any([signal, timeoutController.signal])
         : timeoutController.signal;
 
-      const genConfig: Record<string, unknown> = {
-        max_output_tokens: maxOutputTokens,
-        temperature: 0.9,
-      };
-      if (targetModel.startsWith('gemini-3.5-') || targetModel.startsWith('gemini-4-')) {
-        genConfig.thinking_level = 'minimal';
-      }
+      const genConfig = buildGeminiGenerationConfig(targetModel, maxOutputTokens);
 
       let fullText = '';
       let activeStepType = '';

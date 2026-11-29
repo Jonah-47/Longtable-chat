@@ -183,7 +183,7 @@ const state = {
   serverConfig: {
     hasServerGeminiKey: false,
     hasServerOpenAiKey: false,
-    defaultGeminiModel: 'gemini-3.5-flash-lite',
+    defaultGeminiModel: 'gemini-4-hydrogen',
     defaultOpenAiModel: 'gpt-4o-mini',
     defaultOpenAiBaseUrl: 'https://api.openai.com/v1',
     requiresPasscode: false,

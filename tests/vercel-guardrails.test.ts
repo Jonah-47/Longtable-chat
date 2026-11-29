@@ -698,6 +698,20 @@ test('3-tier safety routing separates academic Camus/Dazai discussion, ambiguous
     dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
   });
   assert.deepEqual(resolved, [{ address: '93.184.216.34', family: 4 }]);
+  const { buildGeminiGenerationConfig, getDefaultGeminiModel } = await import('../src/providers.js');
+  const prevModel = process.env.GEMINI_MODEL;
+  delete process.env.GEMINI_MODEL;
+  try {
+    assert.equal(getDefaultGeminiModel(), 'gemini-4-hydrogen');
+  } finally {
+    if (prevModel !== undefined) process.env.GEMINI_MODEL = prevModel;
+  }
+  const hCfg = buildGeminiGenerationConfig('gemini-4-hydrogen', 210);
+  assert.equal(hCfg.thinking_level, 'low');
+  assert.ok(Number(hCfg.max_output_tokens) >= 1024);
+  const liteCfg = buildGeminiGenerationConfig('gemini-3.5-flash-lite', 210);
+  assert.equal(liteCfg.thinking_level, 'minimal');
+  assert.equal(liteCfg.max_output_tokens, 210);
   const pinnedLookup = createPinnedLookup(resolved);
   const pinnedSingle = await new Promise<{ address: string; family: number }>((res, rej) => {
     pinnedLookup('rebound.attacker.test', (err, addr, fam) => {
