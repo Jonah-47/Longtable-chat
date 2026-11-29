@@ -95,7 +95,6 @@ const state = {
   mode: 'roundtable',
   provider: 'demo',
   providerExplicitlyChosen: false,
-  // Empty string means "use server default from /api/masters"
   geminiModel: '',
   openaiModel: '',
   openaiBaseUrl: '',
@@ -109,6 +108,8 @@ const state = {
   currentSessionId: null,
   isStreaming: false,
   abortController: null,
+  streamRunId: 0,
+  autoScrollLocked: true,
 };
 
 const el = {
@@ -129,6 +130,7 @@ const el = {
   welcomeView: document.getElementById('welcomeView'),
   starterGrid: document.getElementById('starterGrid'),
   messageList: document.getElementById('messageList'),
+  scrollBottomBtn: document.getElementById('scrollBottomBtn'),
   debateBar: document.getElementById('debateBar'),
   debateBtn: document.getElementById('debateBtn'),
   passcodeBar: document.getElementById('passcodeBar'),
@@ -286,7 +288,6 @@ function persistSessions() {
     storageQuotaWarningShown = false;
     return true;
   } catch {
-    // Try pruning older non-current sessions to fit within browser storage quota
     while (state.sessions.length > 1) {
       const dropIdx = state.sessions.length - 1;
       if (state.sessions[dropIdx]?.id === state.currentSessionId) break;
@@ -301,16 +302,15 @@ function persistSessions() {
     if (!storageQuotaWarningShown && el.messageList?.appendChild) {
       storageQuotaWarningShown = true;
       el.messageList.appendChild(
-        createTransientErrorElement('提示：浏览器本地存储空间已满，较新内容暂未能持久化，建议先点击右上角「导出」备份 Markdown。'),
+        createTransientErrorElement(
+          '提示：浏览器本地存储空间已满，较新内容暂未能持久化，建议先点击右上角「导出」备份 Markdown。',
+        ),
       );
     }
     return false;
   }
 }
 
-/**
- * Safely renders plain text paragraphs and **bold** spans without innerHTML.
- */
 function renderSafeParagraphs(container, text) {
   container.textContent = '';
   const paragraphs = String(text ?? '')
@@ -334,8 +334,19 @@ function renderSafeParagraphs(container, text) {
   }
 }
 
-function scrollToBottom() {
-  el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
+function isNearBottom() {
+  if (!el.chatScroll) return true;
+  return el.chatScroll.scrollHeight - el.chatScroll.scrollTop - el.chatScroll.clientHeight < 24;
+}
+
+function scrollToBottom(force = false) {
+  if (!el.chatScroll) return;
+  if (force || state.autoScrollLocked) {
+    el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
+    el.scrollBottomBtn?.classList.add('hidden');
+  } else {
+    el.scrollBottomBtn?.classList.remove('hidden');
+  }
 }
 
 function updateModeButtons() {
@@ -407,7 +418,6 @@ function renderRoster() {
     toggleBtn.appendChild(check);
 
     toggleBtn.addEventListener('click', () => {
-      if (state.isStreaming) return;
       if (isActive) {
         if (state.activeMasterIds.length <= 1) return;
         state.activeMasterIds = state.activeMasterIds.filter((id) => id !== master.id);
@@ -423,7 +433,7 @@ function renderRoster() {
     infoBtn.type = 'button';
     infoBtn.className = 'master-info-btn';
     infoBtn.textContent = 'ⓘ';
-    infoBtn.title = `查看 ${master.shortName} 的核心思想`;
+    infoBtn.title = `查看 ${master.shortName} 的资料`;
     infoBtn.setAttribute('aria-label', `查看 ${master.name} 介绍`);
     infoBtn.addEventListener('click', () => openProfileModal(master));
 
@@ -437,7 +447,7 @@ function renderMentionBar() {
   el.mentionBar.textContent = '';
   const label = document.createElement('span');
   label.className = 'mention-label';
-  label.textContent = '快捷点名：';
+  label.textContent = '点名：';
   el.mentionBar.appendChild(label);
 
   for (const master of state.masters) {
@@ -480,11 +490,11 @@ function renderSessions() {
     titleSpan.textContent = session.title;
     const metaSpan = document.createElement('span');
     metaSpan.className = 'session-meta';
-    metaSpan.textContent = `${session.items.length} 条记录`;
+    metaSpan.textContent = `${session.items.length} 条消息`;
     selectBtn.appendChild(titleSpan);
     selectBtn.appendChild(metaSpan);
     selectBtn.addEventListener('click', () => {
-      if (state.isStreaming) return;
+      abortActiveStream();
       state.currentSessionId = session.id;
       renderSessions();
       renderMessages();
@@ -498,7 +508,7 @@ function renderSessions() {
     delBtn.title = '删除此会话';
     delBtn.setAttribute('aria-label', `删除会话 ${session.title}`);
     delBtn.addEventListener('click', () => {
-      if (state.isStreaming) return;
+      abortActiveStream();
       state.sessions = state.sessions.filter((s) => s.id !== session.id);
       if (state.currentSessionId === session.id) {
         state.currentSessionId = state.sessions[0]?.id ?? null;
@@ -514,85 +524,98 @@ function renderSessions() {
   }
 }
 
-function createMasterCardElement(turn) {
-  const card = document.createElement('article');
-  card.className = 'msg-master-card';
-  card.style.setProperty('--master-accent', turn.accentColor || '#c9a66b');
+function jumpToTurn(turnId) {
+  if (!turnId || !el.messageList) return;
+  const target = el.messageList.querySelector(`[data-turn-id="${turnId}"]`);
+  if (!target) return;
+  state.autoScrollLocked = false;
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const bubble = target.querySelector('.msg-master-bubble');
+  if (bubble) {
+    bubble.classList.add('highlight-flash');
+    setTimeout(() => bubble.classList.remove('highlight-flash'), 1100);
+  }
+}
 
-  const header = document.createElement('div');
-  header.className = 'msg-master-header';
+function buildMasterBubbleRow(turn, options = {}) {
+  const master = state.masters.find((m) => m.id === turn.masterId);
+  const accent = turn.accentColor || master?.accentColor || '#c9a66b';
 
-  const identity = document.createElement('div');
-  identity.className = 'msg-master-identity';
+  const row = document.createElement('article');
+  row.className = 'msg-master-row';
+  if (turn.turnId) row.dataset.turnId = turn.turnId;
+  row.style.setProperty('--master-accent', accent);
 
+  const avatarBtn = document.createElement('button');
+  avatarBtn.type = 'button';
+  avatarBtn.className = 'avatar-btn';
+  avatarBtn.title = `查看 ${turn.shortName || master?.shortName || ''} 资料`;
+  avatarBtn.setAttribute('aria-label', `查看 ${turn.masterName || turn.shortName || ''} 资料`);
   const avatar = document.createElement('span');
   avatar.className = 'avatar';
-  avatar.textContent = turn.monogram || 'Ψ';
+  avatar.textContent = turn.monogram || master?.monogram || 'Ψ';
+  avatarBtn.appendChild(avatar);
+  if (master) {
+    avatarBtn.addEventListener('click', () => openProfileModal(master));
+  }
 
-  const name = document.createElement('span');
-  name.className = 'msg-master-name';
-  name.textContent = turn.masterName;
+  const col = document.createElement('div');
+  col.className = 'msg-master-col';
 
-  const badge = document.createElement('span');
-  badge.className = 'msg-school-badge';
-  badge.textContent = turn.school;
+  const labelRow = document.createElement('div');
+  labelRow.className = 'msg-master-label-row';
 
-  identity.appendChild(avatar);
-  identity.appendChild(name);
-  identity.appendChild(badge);
-  header.appendChild(identity);
+  const nameEl = document.createElement('span');
+  nameEl.className = 'msg-master-short';
+  nameEl.textContent = turn.shortName || master?.shortName || turn.masterName || '大师';
+  labelRow.appendChild(nameEl);
 
-  if (Array.isArray(turn.respondingTo) && turn.respondingTo.length > 0) {
-    const tag = document.createElement('span');
-    tag.className = 'msg-crosstalk-tag';
-    tag.textContent = `回应 ${turn.respondingTo.join(' · ')}`;
-    header.appendChild(tag);
+  if (options.streaming) {
+    const note = document.createElement('span');
+    note.className = 'msg-role-note';
+    note.textContent = '正在输入…';
+    labelRow.appendChild(note);
+  }
+
+  const bubble = document.createElement('div');
+  bubble.className = 'msg-master-bubble';
+
+  if (turn.replyTo && turn.replyTo.excerpt) {
+    if (turn.replyTo.turnId) {
+      const quoteBtn = document.createElement('button');
+      quoteBtn.type = 'button';
+      quoteBtn.className = 'reply-quote-btn';
+      quoteBtn.textContent = `↳ ${turn.replyTo.shortName}：「${turn.replyTo.excerpt}」`;
+      quoteBtn.addEventListener('click', () => jumpToTurn(turn.replyTo.turnId));
+      bubble.appendChild(quoteBtn);
+    } else {
+      const quoteDiv = document.createElement('div');
+      quoteDiv.className = 'reply-quote-static';
+      quoteDiv.textContent = `↳ ${turn.replyTo.shortName}：「${turn.replyTo.excerpt}」`;
+      bubble.appendChild(quoteDiv);
+    }
   }
 
   const body = document.createElement('div');
   body.className = 'msg-master-body';
-  renderSafeParagraphs(body, turn.content);
-
-  card.appendChild(header);
-  card.appendChild(body);
-  return card;
-}
-
-function createSpeakingPlaceholder(masterId, shortName) {
-  const master = state.masters.find((m) => m.id === masterId);
-  const card = document.createElement('article');
-  card.className = 'msg-master-card speaking';
-  card.dataset.speakingId = masterId;
-  card.style.setProperty('--master-accent', master?.accentColor || '#c9a66b');
-
-  const header = document.createElement('div');
-  header.className = 'msg-master-header';
-
-  const identity = document.createElement('div');
-  identity.className = 'msg-master-identity';
-
-  const avatar = document.createElement('span');
-  avatar.className = 'avatar';
-  avatar.textContent = master?.monogram || 'Ψ';
-
-  const name = document.createElement('span');
-  name.className = 'msg-master-name';
-  name.textContent = master?.name || shortName;
-
-  identity.appendChild(avatar);
-  identity.appendChild(name);
-  header.appendChild(identity);
-
-  const dots = document.createElement('div');
-  dots.className = 'typing-dots';
-  dots.appendChild(document.createTextNode(`${shortName} 正在思索并组织回应`));
-  for (let i = 0; i < 3; i += 1) {
-    dots.appendChild(document.createElement('span'));
+  if (options.streaming) {
+    const dots = document.createElement('div');
+    dots.className = 'typing-dots';
+    for (let i = 0; i < 3; i += 1) {
+      dots.appendChild(document.createElement('span'));
+    }
+    body.appendChild(dots);
+  } else {
+    renderSafeParagraphs(body, turn.content);
   }
 
-  card.appendChild(header);
-  card.appendChild(dots);
-  return card;
+  bubble.appendChild(body);
+  col.appendChild(labelRow);
+  col.appendChild(bubble);
+  row.appendChild(avatarBtn);
+  row.appendChild(col);
+
+  return { row, body, labelRow, bubble };
 }
 
 function createTransientErrorElement(message) {
@@ -670,19 +693,33 @@ function renderMessages() {
     } else if (item.role === 'crisis') {
       el.messageList.appendChild(createCrisisElement(item));
     } else if (item.role === 'master') {
-      el.messageList.appendChild(createMasterCardElement(item));
+      const { row } = buildMasterBubbleRow(item);
+      el.messageList.appendChild(row);
     }
   }
 
   updateDebateBarVisibility();
-  scrollToBottom();
+  scrollToBottom(true);
 }
 
 function setStreamingUI(streaming) {
   state.isStreaming = streaming;
-  el.sendBtn.disabled = streaming;
+  // Keep send button & textarea ALWAYS interactive so user can interrupt like a live group chat
   el.stopBtn.classList.toggle('hidden', !streaming);
   updateDebateBarVisibility();
+}
+
+let activeFinalizeStreamingBubbles = null;
+
+function abortActiveStream() {
+  if (activeFinalizeStreamingBubbles) {
+    activeFinalizeStreamingBubbles();
+    activeFinalizeStreamingBubbles = null;
+  }
+  if (state.abortController) {
+    state.abortController.abort();
+    state.abortController = null;
+  }
 }
 
 function syncPasscodeUI() {
@@ -714,10 +751,6 @@ function buildRequestHeaders() {
   return headers;
 }
 
-/**
- * Bounds history by both item count and UTF-8 byte length so escaped/multibyte sessions
- * never breach the server 100 KiB limit, while always preserving any prior crisis pause marker.
- */
 function extractHistoryForApi(session) {
   const hasCrisis = session.items.some((i) => i.role === 'crisis');
   const recent = session.items
@@ -725,6 +758,7 @@ function extractHistoryForApi(session) {
     .slice(-MAX_HISTORY_FOR_API)
     .map((i) => ({
       role: i.role,
+      turnId: i.turnId,
       masterId: i.masterId,
       masterName: i.shortName || i.masterName,
       content: String(i.content ?? '').slice(0, MAX_HISTORY_ITEM_CHARS),
@@ -744,60 +778,108 @@ function extractHistoryForApi(session) {
   return recent;
 }
 
-async function consumeNdjsonStream(response, session) {
+async function consumeNdjsonStream(response, session, runId) {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('浏览器不支持流式读取响应。');
 
   const decoder = new TextDecoder();
   let buffer = '';
-  const speakingNodes = new Map();
+
+  // Map turnId -> live streaming bubble state
+  const liveTurns = new Map();
+  let rafScheduled = false;
+
+  const flushVisualBuffers = () => {
+    rafScheduled = false;
+    for (const entry of liveTurns.values()) {
+      if (!entry.dirty) continue;
+      entry.dirty = false;
+      if (entry.text.length > 0) {
+        entry.body.textContent = entry.text;
+        const cursor = document.createElement('span');
+        cursor.className = 'stream-cursor';
+        entry.body.appendChild(cursor);
+      }
+    }
+    scrollToBottom(false);
+  };
+
+  const scheduleFlush = () => {
+    if (rafScheduled) return;
+    rafScheduled = true;
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(flushVisualBuffers);
+    } else {
+      flushVisualBuffers();
+    }
+  };
 
   const processLine = (line) => {
+    if (runId !== state.streamRunId) return;
     const trimmed = line.trim();
     if (!trimmed) return;
     const event = JSON.parse(trimmed);
 
     if (event.type === 'meta') {
-      if (event.isDebate) {
-        const divider = { role: 'divider', content: '圆桌交锋 · 大师互相回应' };
-        session.items.push(divider);
-        const divEl = document.createElement('div');
-        divEl.className = 'round-divider';
-        divEl.textContent = divider.content;
-        el.messageList.appendChild(divEl);
-      } else if (Array.isArray(event.mentionedMasters) && event.mentionedMasters.length > 0) {
+      if (Array.isArray(event.mentionedMasters) && event.mentionedMasters.length > 0) {
         const names = event.mentionedMasters
           .map((id) => state.masters.find((m) => m.id === id)?.shortName || id)
           .join('、');
-        const divider = { role: 'divider', content: `已点名邀请 ${names} 发言` };
+        const divider = { role: 'divider', content: `已点名 ${names}` };
         session.items.push(divider);
         const divEl = document.createElement('div');
         divEl.className = 'round-divider';
         divEl.textContent = divider.content;
         el.messageList.appendChild(divEl);
+        scrollToBottom(false);
       }
-      scrollToBottom();
     } else if (event.type === 'speaker_start') {
-      const placeholder = createSpeakingPlaceholder(event.masterId, event.shortName);
-      speakingNodes.set(event.masterId, placeholder);
-      el.messageList.appendChild(placeholder);
-      scrollToBottom();
+      const turnId = event.turnId || `${event.masterId}_${Date.now()}`;
+      const built = buildMasterBubbleRow(
+        {
+          turnId,
+          masterId: event.masterId,
+          shortName: event.shortName,
+          replyTo: event.replyTo,
+        },
+        { streaming: true },
+      );
+      liveTurns.set(turnId, {
+        ...built,
+        text: '',
+        dirty: false,
+        firstRendered: false,
+      });
+      el.messageList.appendChild(built.row);
+      scrollToBottom(false);
+    } else if (event.type === 'speaker_delta') {
+      const entry = liveTurns.get(event.turnId);
+      if (!entry) return;
+      entry.text += event.text ?? '';
+      entry.dirty = true;
+      if (!entry.firstRendered) {
+        entry.firstRendered = true;
+        flushVisualBuffers();
+      } else {
+        scheduleFlush();
+      }
     } else if (event.type === 'speaker_done') {
       const turn = event.turn;
+      const turnId = event.turnId || turn.turnId;
       const item = { role: 'master', ...turn };
       session.items.push(item);
       touchSession(session);
 
-      const card = createMasterCardElement(item);
-      const placeholder = speakingNodes.get(turn.masterId);
-      if (placeholder && placeholder.parentNode) {
-        placeholder.replaceWith(card);
-        speakingNodes.delete(turn.masterId);
+      const entry = liveTurns.get(turnId);
+      const { row } = buildMasterBubbleRow(item, { streaming: false });
+      if (entry && entry.row.parentNode) {
+        entry.row.replaceWith(row);
+        liveTurns.delete(turnId);
       } else {
-        el.messageList.appendChild(card);
+        el.messageList.appendChild(row);
       }
       renderSessions();
-      scrollToBottom();
+      scrollToBottom(false);
     } else if (event.type === 'crisis') {
       const item = { role: 'crisis', content: event.content, resources: event.resources };
       session.items.push(item);
@@ -805,20 +887,50 @@ async function consumeNdjsonStream(response, session) {
       el.messageList.appendChild(createCrisisElement(item));
       renderSessions();
       updateDebateBarVisibility();
-      scrollToBottom();
+      scrollToBottom(true);
     } else if (event.type === 'error') {
-      // Transient UI notice only — never persisted into localStorage or Markdown export
       const noticeEl = createTransientErrorElement(`连接提示：${event.message}`);
-      const placeholder = event.masterId ? speakingNodes.get(event.masterId) : null;
-      if (placeholder && placeholder.parentNode) {
-        placeholder.replaceWith(noticeEl);
-        speakingNodes.delete(event.masterId);
+      const entry = event.turnId ? liveTurns.get(event.turnId) : null;
+      if (entry && entry.row.parentNode) {
+        if (entry.text.trim()) {
+          // Keep already streamed partial text visually marked, append error beneath
+          entry.body.textContent = entry.text;
+          const tag = document.createElement('span');
+          tag.className = 'interrupted-tag';
+          tag.textContent = '（未说完，未计入上下文）';
+          entry.bubble.appendChild(tag);
+          entry.labelRow.querySelector('.msg-role-note')?.remove();
+          el.messageList.appendChild(noticeEl);
+        } else {
+          entry.row.replaceWith(noticeEl);
+        }
+        liveTurns.delete(event.turnId);
       } else {
         el.messageList.appendChild(noticeEl);
       }
-      scrollToBottom();
+      scrollToBottom(false);
     }
   };
+
+  const finalizeUnfinished = () => {
+    for (const entry of liveTurns.values()) {
+      if (entry.text.trim()) {
+        entry.body.textContent = entry.text;
+        entry.labelRow.querySelector('.msg-role-note')?.remove();
+        if (!entry.bubble.querySelector('.interrupted-tag')) {
+          const tag = document.createElement('span');
+          tag.className = 'interrupted-tag';
+          tag.textContent = '（已中断，未计入下轮上下文）';
+          entry.bubble.appendChild(tag);
+        }
+      } else {
+        entry.row.remove();
+      }
+    }
+    liveTurns.clear();
+  };
+
+  activeFinalizeStreamingBubbles = finalizeUnfinished;
 
   try {
     while (true) {
@@ -835,16 +947,34 @@ async function consumeNdjsonStream(response, session) {
       processLine(buffer);
     }
   } finally {
-    for (const node of speakingNodes.values()) {
-      node.remove();
+    if (activeFinalizeStreamingBubbles === finalizeUnfinished) {
+      activeFinalizeStreamingBubbles = null;
     }
-    speakingNodes.clear();
+    finalizeUnfinished();
   }
+}
+
+function appendUserBubbleElement(content) {
+  el.welcomeView.classList.add('hidden');
+  const row = document.createElement('div');
+  row.className = 'msg-user-row';
+  const bubble = document.createElement('div');
+  bubble.className = 'msg-user-bubble';
+  bubble.textContent = content;
+  row.appendChild(bubble);
+  el.messageList.appendChild(row);
+  updateDebateBarVisibility();
+  scrollToBottom(true);
 }
 
 async function sendUserMessage(rawText) {
   const message = rawText.trim();
-  if (!message || state.isStreaming) return;
+  if (!message) return;
+
+  // Interrupt any ongoing reply cleanly while preserving already-streamed partial bubbles in DOM
+  if (state.isStreaming) {
+    abortActiveStream();
+  }
 
   const session = ensureSession();
   const historyBeforeSend = extractHistoryForApi(session);
@@ -861,19 +991,22 @@ async function sendUserMessage(rawText) {
   touchSession(session);
 
   el.messageInput.value = '';
+  state.autoScrollLocked = true;
   renderSessions();
-  renderMessages();
+  appendUserBubbleElement(message);
 
-  // Safety-first: never let 401 passcode gate, 429 rate limit, or network failure block crisis support
   if (isDirectCrisis || alreadyPausedForCrisis) {
     const crisisItem = buildClientCrisisItem(!isDirectCrisis);
     session.items.push(crisisItem);
     touchSession(session);
     renderSessions();
-    renderMessages();
+    el.messageList.appendChild(createCrisisElement(crisisItem));
+    updateDebateBarVisibility();
+    scrollToBottom(true);
     return;
   }
 
+  const runId = ++state.streamRunId;
   const controller = new AbortController();
   state.abortController = controller;
   setStreamingUI(true);
@@ -904,15 +1037,17 @@ async function sendUserMessage(rawText) {
       throw new Error(errData.error || `请求失败（HTTP ${response.status}）`);
     }
 
-    await consumeNdjsonStream(response, session);
+    await consumeNdjsonStream(response, session, runId);
   } catch (err) {
-    if (err.name !== 'AbortError') {
+    if (err.name !== 'AbortError' && runId === state.streamRunId) {
       el.messageList.appendChild(createTransientErrorElement(`连接提示：${err.message}`));
-      scrollToBottom();
+      scrollToBottom(false);
     }
   } finally {
-    state.abortController = null;
-    setStreamingUI(false);
+    if (runId === state.streamRunId) {
+      state.abortController = null;
+      setStreamingUI(false);
+    }
   }
 }
 
@@ -925,8 +1060,10 @@ async function triggerDebateRound() {
   const fallbackTopic = [...session.items].reverse().find((i) => i.role === 'user')?.content || '';
   const debateTopic = session.lastTopic || fallbackTopic;
 
+  const runId = ++state.streamRunId;
   const controller = new AbortController();
   state.abortController = controller;
+  state.autoScrollLocked = true;
   setStreamingUI(true);
 
   try {
@@ -955,17 +1092,21 @@ async function triggerDebateRound() {
       throw new Error(errData.error || `请求失败（HTTP ${response.status}）`);
     }
 
-    await consumeNdjsonStream(response, session);
-    session.debateCount = currentDebateRound + 1;
-    touchSession(session);
+    await consumeNdjsonStream(response, session, runId);
+    if (runId === state.streamRunId) {
+      session.debateCount = currentDebateRound + 1;
+      touchSession(session);
+    }
   } catch (err) {
-    if (err.name !== 'AbortError') {
-      el.messageList.appendChild(createTransientErrorElement(`交锋提示：${err.message}`));
-      scrollToBottom();
+    if (err.name !== 'AbortError' && runId === state.streamRunId) {
+      el.messageList.appendChild(createTransientErrorElement(`续聊提示：${err.message}`));
+      scrollToBottom(false);
     }
   } finally {
-    state.abortController = null;
-    setStreamingUI(false);
+    if (runId === state.streamRunId) {
+      state.abortController = null;
+      setStreamingUI(false);
+    }
   }
 }
 
@@ -984,8 +1125,8 @@ function exportCurrentSessionMarkdown() {
     if (item.role === 'user') {
       lines.push(`## 我\n\n${item.content}\n`);
     } else if (item.role === 'master') {
-      const extra = item.respondingTo?.length ? `（回应：${item.respondingTo.join('、')}）` : '';
-      lines.push(`### ${item.masterName} · ${item.school}${extra}\n\n${item.content}\n`);
+      const quote = item.replyTo ? `（接 ${item.replyTo.shortName}：「${item.replyTo.excerpt}」）` : '';
+      lines.push(`### ${item.masterName} · ${item.school}${quote}\n\n${item.content}\n`);
     } else if (item.role === 'divider') {
       lines.push(`---\n*${item.content}*\n`);
     } else if (item.role === 'crisis') {
@@ -1055,7 +1196,7 @@ function syncSettingsFieldsVisibility() {
         ? '公网环境下请填写标准 https:// 兼容接口地址与对应 Key。'
         : '若使用外部兼容接口请填写 Key（仅支持 https://）；本机 Ollama 等服务可留空。';
   } else {
-    el.serverKeyHint.textContent = '离线演示模式内置了 5 位大师针对常见议题的多视角模拟与圆桌交锋，开箱即用。';
+    el.serverKeyHint.textContent = '离线演示模式内置了 5 位大师的口语短句模拟，开箱即用。';
   }
 }
 
@@ -1071,7 +1212,7 @@ function openProfileModal(master) {
 
   const conceptsTitle = document.createElement('div');
   conceptsTitle.className = 'muted-meta';
-  conceptsTitle.textContent = '核心概念';
+  conceptsTitle.textContent = '核心视角';
   el.profileModalBody.appendChild(conceptsTitle);
 
   const tags = document.createElement('div');
@@ -1086,7 +1227,7 @@ function openProfileModal(master) {
 
   const qTitle = document.createElement('div');
   qTitle.className = 'muted-meta';
-  qTitle.textContent = '标志性追问';
+  qTitle.textContent = '他常会问你';
   el.profileModalBody.appendChild(qTitle);
 
   const ul = document.createElement('ul');
@@ -1165,6 +1306,17 @@ function bindEvents() {
     }
   });
 
+  el.chatScroll?.addEventListener('scroll', () => {
+    const near = isNearBottom();
+    state.autoScrollLocked = near;
+    el.scrollBottomBtn?.classList.toggle('hidden', near);
+  });
+
+  el.scrollBottomBtn?.addEventListener('click', () => {
+    state.autoScrollLocked = true;
+    scrollToBottom(true);
+  });
+
   el.closeProfileBtn.addEventListener('click', closeProfileModal);
 
   el.settingsModal.addEventListener('click', (e) => {
@@ -1192,7 +1344,7 @@ function bindEvents() {
   el.drawerBackdrop.addEventListener('click', closeMobileDrawer);
 
   el.newSessionBtn.addEventListener('click', () => {
-    if (state.isStreaming) return;
+    abortActiveStream();
     const session = {
       id: createId(),
       title: '新的心理沙龙',
@@ -1212,7 +1364,7 @@ function bindEvents() {
   el.debateBtn.addEventListener('click', triggerDebateRound);
 
   el.starterGrid.addEventListener('click', (e) => {
-    const btn = e.target.closest('.starter-card');
+    const btn = e.target.closest('.starter-chip');
     if (!btn) return;
     const prompt = btn.dataset.prompt;
     if (prompt) {
@@ -1233,7 +1385,7 @@ function bindEvents() {
   });
 
   el.stopBtn.addEventListener('click', () => {
-    state.abortController?.abort();
+    abortActiveStream();
   });
 }
 
@@ -1246,7 +1398,6 @@ async function init() {
   state.masters = data.masters;
   state.serverConfig = data.config;
 
-  // Auto-select live provider on fresh sessions when the server has an API key configured
   if (!state.providerExplicitlyChosen) {
     if (state.serverConfig.hasServerGeminiKey) {
       state.provider = 'gemini';

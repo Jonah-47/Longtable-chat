@@ -21,12 +21,24 @@ import type {
   MasterProfile,
   MasterTurnResult,
   ProviderConfig,
+  ReplyQuoteRef,
+  SpeakerRoleTag,
   StreamEvent,
 } from './types.js';
 
 export type EventCallback = (event: StreamEvent) => void;
 
 const DEFAULT_ROUND_BUDGET_MS = 50_000;
+const DEFAULT_TURN_TIMEOUT_MS = 12_000;
+
+function makeTurnId(masterId: MasterId, idx: number): string {
+  return `t_${Date.now().toString(36)}_${idx}_${masterId}_${Math.random().toString(36).slice(2, 5)}`;
+}
+
+function makeExcerpt(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length > 32 ? `${clean.slice(0, 32)}…` : clean;
+}
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -46,54 +58,93 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+async function emitDemoStreamingText(
+  text: string,
+  turnId: string,
+  masterId: MasterId,
+  onEvent: EventCallback,
+  demoDelayMs: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (demoDelayMs <= 0) {
+    onEvent({ type: 'speaker_delta', turnId, masterId, text });
+    return;
+  }
+
+  const chunkSize = 5;
+  const stepMs = Math.max(14, Math.min(28, Math.floor(demoDelayMs / 6)));
+  for (let i = 0; i < text.length; i += chunkSize) {
+    if (signal?.aborted) return;
+    onEvent({
+      type: 'speaker_delta',
+      turnId,
+      masterId,
+      text: text.slice(i, i + chunkSize),
+    });
+    if (i + chunkSize < text.length) {
+      await sleep(stepMs, signal);
+    }
+  }
+}
+
 async function produceSingleMasterTurn(options: {
+  turnId: string;
   master: MasterProfile;
   peers: MasterProfile[];
   userMessage: string;
   history: HistoryItem[];
   mode: ChatMode;
+  roleTag: SpeakerRoleTag;
+  replyTo?: ReplyQuoteRef;
   providerConfig: ProviderConfig;
   previousTurns: MasterTurnResult[];
   isDebate?: boolean;
   debateRound?: number;
-  priorHighlight?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
   demoDelayMs?: number;
+  onEvent: EventCallback;
 }): Promise<{ turn?: MasterTurnResult; error?: string }> {
   const {
+    turnId,
     master,
     peers,
     userMessage,
     history,
     mode,
+    roleTag,
+    replyTo,
     providerConfig,
     previousTurns,
     isDebate,
     debateRound,
-    priorHighlight,
     signal,
     timeoutMs,
+    onEvent,
   } = options;
 
   const respondingTo =
-    mode === 'roundtable' || isDebate ? previousTurns.map((t) => t.shortName) : [];
+    mode === 'roundtable' || isDebate
+      ? replyTo
+        ? [replyTo.shortName]
+        : previousTurns.map((t) => t.shortName)
+      : [];
 
   if (providerConfig.provider === 'demo') {
-    if ((options.demoDelayMs ?? 0) > 0) {
-      await sleep(options.demoDelayMs!, signal);
-    }
     const content = generateDemoReply({
       master,
       userMessage,
       mode,
+      roleTag,
       previousSpeakers: previousTurns.map((t) => ({ id: t.masterId, shortName: t.shortName })),
       isDebate,
       debateRound,
-      priorHighlight,
     });
+    await emitDemoStreamingText(content, turnId, master.id, onEvent, options.demoDelayMs ?? 120, signal);
+    if (signal?.aborted) return {};
     return {
       turn: {
+        turnId,
         masterId: master.id,
         masterName: master.name,
         shortName: master.shortName,
@@ -102,12 +153,14 @@ async function produceSingleMasterTurn(options: {
         monogram: master.monogram,
         content,
         respondingTo,
+        replyTo,
+        roleTag,
         providerUsed: 'demo',
       },
     };
   }
 
-  const systemPrompt = buildMasterSystemPrompt(master, { peers, mode, isDebate });
+  const systemPrompt = buildMasterSystemPrompt(master, { peers, mode, roleTag, isDebate });
   const userPrompt = buildTurnUserPrompt({
     userMessage,
     history: history.filter((h) => h.role === 'user' || h.role === 'master'),
@@ -120,7 +173,10 @@ async function produceSingleMasterTurn(options: {
           }))
         : [],
     isDebate,
+    roleTag,
   });
+
+  const maxOutputTokens = roleTag === 'chime' ? 120 : 210;
 
   try {
     const content = await generateWithProvider({
@@ -129,9 +185,16 @@ async function produceSingleMasterTurn(options: {
       userPrompt,
       signal,
       timeoutMs,
+      maxOutputTokens,
+      onDelta: (text) => {
+        if (!signal?.aborted) {
+          onEvent({ type: 'speaker_delta', turnId, masterId: master.id, text });
+        }
+      },
     });
     return {
       turn: {
+        turnId,
         masterId: master.id,
         masterName: master.name,
         shortName: master.shortName,
@@ -140,6 +203,8 @@ async function produceSingleMasterTurn(options: {
         monogram: master.monogram,
         content,
         respondingTo,
+        replyTo,
+        roleTag,
         providerUsed: providerConfig.provider,
       },
     };
@@ -160,7 +225,7 @@ export async function runChatRound(options: {
   demoDelayMs?: number;
   roundBudgetMs?: number;
 }): Promise<MasterTurnResult[]> {
-  const { message, activeMasterIds, mode, history, providerConfig, onEvent, signal, demoDelayMs = 180 } =
+  const { message, activeMasterIds, mode, history, providerConfig, onEvent, signal, demoDelayMs = 120 } =
     options;
 
   const isDirectCrisis = detectCrisisLanguage(message);
@@ -172,7 +237,10 @@ export async function runChatRound(options: {
     return [];
   }
 
-  const { speakers, mentionedMasters } = resolveSpeakers(message, activeMasterIds);
+  const { speakers, mentionedMasters, roleTags } = resolveSpeakers(message, activeMasterIds, {
+    mode,
+    history,
+  });
   const speakerProfiles = speakers
     .map((id) => getMasterById(id))
     .filter((m): m is MasterProfile => Boolean(m));
@@ -185,35 +253,51 @@ export async function runChatRound(options: {
   });
 
   const roundBudgetMs =
-    options.roundBudgetMs ?? (isPublicDeployment() ? DEFAULT_ROUND_BUDGET_MS : 90_000);
+    options.roundBudgetMs ?? (isPublicDeployment() ? DEFAULT_ROUND_BUDGET_MS : 60_000);
   const deadline = Date.now() + roundBudgetMs;
 
   const results: MasterTurnResult[] = [];
 
   if (mode === 'parallel') {
-    for (const master of speakerProfiles) {
-      onEvent({ type: 'speaker_start', masterId: master.id, shortName: master.shortName });
-    }
-    const perSpeakerBudget = Math.min(25_000, Math.max(5_000, deadline - Date.now() - 1_500));
+    const turnIds = speakerProfiles.map((m, idx) => makeTurnId(m.id, idx));
+    speakerProfiles.forEach((master, idx) => {
+      onEvent({
+        type: 'speaker_start',
+        turnId: turnIds[idx]!,
+        masterId: master.id,
+        shortName: master.shortName,
+        roleTag: 'parallel',
+      });
+    });
+
+    const perSpeakerBudget = Math.min(
+      DEFAULT_TURN_TIMEOUT_MS + 4_000,
+      Math.max(4_000, deadline - Date.now() - 1_500),
+    );
     const tasks = speakerProfiles.map(async (master, idx) => {
+      const turnId = turnIds[idx]!;
       const outcome = await produceSingleMasterTurn({
+        turnId,
         master,
         peers: speakerProfiles,
         userMessage: message,
         history,
         mode,
+        roleTag: 'parallel',
         providerConfig,
         previousTurns: [],
         signal,
         timeoutMs: perSpeakerBudget,
-        demoDelayMs: providerConfig.provider === 'demo' ? demoDelayMs + idx * 90 : 0,
+        demoDelayMs: providerConfig.provider === 'demo' ? demoDelayMs + idx * 40 : 0,
+        onEvent,
       });
       if (!signal?.aborted) {
         if (outcome.turn) {
-          onEvent({ type: 'speaker_done', turn: outcome.turn });
+          onEvent({ type: 'speaker_done', turnId, turn: outcome.turn });
         } else if (outcome.error) {
           onEvent({
             type: 'error',
+            turnId,
             message: `${master.shortName}：${outcome.error}`,
             masterId: master.id,
             shortName: master.shortName,
@@ -229,13 +313,17 @@ export async function runChatRound(options: {
   } else {
     for (let i = 0; i < speakerProfiles.length; i += 1) {
       const master = speakerProfiles[i]!;
+      const rawRoleTag = roleTags[i] ?? (i === 0 ? 'lead' : 'chime');
+      // If the lead speaker failed (results.length === 0), promote the chime speaker to lead so it doesn't try to quote a missing reply
+      const roleTag: SpeakerRoleTag =
+        rawRoleTag === 'chime' && results.length === 0 ? 'lead' : rawRoleTag;
       if (signal?.aborted) break;
 
       const remainingMs = deadline - Date.now();
       if (providerConfig.provider !== 'demo' && remainingMs < 2_500) {
         onEvent({
           type: 'error',
-          message: `本轮总耗时接近服务端上限，${master.shortName} 暂未发言，请精简阵容或开启「平行齐答」重试。`,
+          message: `本轮总耗时接近服务端上限，${master.shortName} 暂未插话。`,
           masterId: master.id,
           shortName: master.shortName,
         });
@@ -243,29 +331,56 @@ export async function runChatRound(options: {
       }
 
       const remainingSpeakers = speakerProfiles.length - i;
-      const turnTimeoutMs = Math.min(22_000, Math.max(4_000, Math.floor((remainingMs - 1_000) / remainingSpeakers)));
+      const turnTimeoutMs = Math.min(
+        DEFAULT_TURN_TIMEOUT_MS,
+        Math.max(4_000, Math.floor((remainingMs - 1_000) / remainingSpeakers)),
+      );
 
-      onEvent({ type: 'speaker_start', masterId: master.id, shortName: master.shortName });
+      const prevTurn = results[results.length - 1];
+      const replyTo: ReplyQuoteRef | undefined = prevTurn
+        ? {
+            shortName: prevTurn.shortName,
+            excerpt: makeExcerpt(prevTurn.content),
+            turnId: prevTurn.turnId,
+          }
+        : undefined;
+
+      const turnId = makeTurnId(master.id, i);
+      onEvent({
+        type: 'speaker_start',
+        turnId,
+        masterId: master.id,
+        shortName: master.shortName,
+        roleTag,
+        replyTo,
+      });
+
       const outcome = await produceSingleMasterTurn({
+        turnId,
         master,
         peers: speakerProfiles,
         userMessage: message,
         history,
         mode,
+        roleTag,
+        replyTo,
         providerConfig,
         previousTurns: results,
         signal,
         timeoutMs: turnTimeoutMs,
         demoDelayMs,
+        onEvent,
       });
+
       if (outcome.turn) {
         results.push(outcome.turn);
         if (!signal?.aborted) {
-          onEvent({ type: 'speaker_done', turn: outcome.turn });
+          onEvent({ type: 'speaker_done', turnId, turn: outcome.turn });
         }
       } else if (outcome.error && !signal?.aborted) {
         onEvent({
           type: 'error',
+          turnId,
           message: `${master.shortName}：${outcome.error}`,
           masterId: master.id,
           shortName: master.shortName,
@@ -280,6 +395,10 @@ export async function runChatRound(options: {
   return results;
 }
 
+/**
+ * "让他们再聊一句" — continues the conversation with 2 lively back-and-forth turns
+ * building directly off the latest master's statement, without re-lecturing the whole table.
+ */
 export async function runDebateRound(options: {
   topic?: string;
   debateRound?: number;
@@ -291,15 +410,17 @@ export async function runDebateRound(options: {
   demoDelayMs?: number;
   roundBudgetMs?: number;
 }): Promise<MasterTurnResult[]> {
-  const { activeMasterIds, history, providerConfig, onEvent, signal, demoDelayMs = 200 } = options;
+  const { activeMasterIds, history, providerConfig, onEvent, signal, demoDelayMs = 120 } = options;
 
-  const validIds = activeMasterIds.filter((id, idx, arr) => isValidMasterId(id) && arr.indexOf(id) === idx);
+  const validIds = activeMasterIds.filter(
+    (id, idx, arr) => isValidMasterId(id) && arr.indexOf(id) === idx,
+  );
   const selectedIds = validIds.length >= 2 ? validIds : getDefaultActiveMasterIds();
 
   const lastUserMessage =
     options.topic?.trim() ||
     [...history].reverse().find((h) => h.role === 'user')?.content ||
-    '我们刚才讨论的核心困惑';
+    '刚才聊的话题';
 
   if (isConversationPausedForCrisis(lastUserMessage, history)) {
     const crisis = buildCrisisResponse(!detectCrisisLanguage(lastUserMessage));
@@ -309,33 +430,19 @@ export async function runDebateRound(options: {
     return [];
   }
 
-  // Prefer explicit debateRound passed by client (survives >7 consecutive debates even after history window trims);
-  // fall back to history count when omitted.
-  let lastUserIdx = -1;
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    if (history[i]?.role === 'user') {
-      lastUserIdx = i;
-      break;
-    }
-  }
-  const masterRepliesSinceUser = history.slice(lastUserIdx + 1).filter((h) => h.role === 'master');
-  const inferredDebateIndex = Math.max(0, Math.ceil(masterRepliesSinceUser.length / selectedIds.length) - 1);
+  const lastMasterEntry = [...history].reverse().find((h) => h.role === 'master');
   const debateRoundIndex =
     typeof options.debateRound === 'number' && Number.isInteger(options.debateRound) && options.debateRound >= 0
       ? options.debateRound
-      : inferredDebateIndex;
+      : 0;
 
-  const rotationOffset = (debateRoundIndex + 1) % selectedIds.length;
-  const orderedIds = [
-    ...selectedIds.slice(rotationOffset),
-    ...selectedIds.slice(0, rotationOffset),
-  ];
-
-  const lastMasterContent = masterRepliesSinceUser[masterRepliesSinceUser.length - 1]?.content ?? '';
-  const priorHighlight = lastMasterContent
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 28);
+  // Pick a speaker DIFFERENT from the last speaker to jump in first, plus 1 contrasting chime-in
+  const candidates = selectedIds.filter((id) => id !== lastMasterEntry?.masterId);
+  const openerIdx = debateRoundIndex % Math.max(1, candidates.length);
+  const firstId = candidates[openerIdx] ?? selectedIds[0]!;
+  const secondPool = selectedIds.filter((id) => id !== firstId);
+  const secondId = secondPool[(debateRoundIndex + 1) % secondPool.length] ?? secondPool[0]!;
+  const orderedIds: MasterId[] = [firstId, secondId];
 
   const speakerProfiles = orderedIds
     .map((id) => getMasterById(id))
@@ -349,19 +456,20 @@ export async function runDebateRound(options: {
   });
 
   const roundBudgetMs =
-    options.roundBudgetMs ?? (isPublicDeployment() ? DEFAULT_ROUND_BUDGET_MS : 90_000);
+    options.roundBudgetMs ?? (isPublicDeployment() ? DEFAULT_ROUND_BUDGET_MS : 60_000);
   const deadline = Date.now() + roundBudgetMs;
 
   const results: MasterTurnResult[] = [];
   for (let i = 0; i < speakerProfiles.length; i += 1) {
     const master = speakerProfiles[i]!;
+    const roleTag: SpeakerRoleTag = i === 0 ? 'lead' : 'chime';
     if (signal?.aborted) break;
 
     const remainingMs = deadline - Date.now();
     if (providerConfig.provider !== 'demo' && remainingMs < 2_500) {
       onEvent({
         type: 'error',
-        message: `本轮交锋总耗时接近服务端上限，${master.shortName} 暂未发言。`,
+        message: `本轮续聊总耗时接近上限，${master.shortName} 暂未接话。`,
         masterId: master.id,
         shortName: master.shortName,
       });
@@ -369,32 +477,70 @@ export async function runDebateRound(options: {
     }
 
     const remainingSpeakers = speakerProfiles.length - i;
-    const turnTimeoutMs = Math.min(22_000, Math.max(4_000, Math.floor((remainingMs - 1_000) / remainingSpeakers)));
+    const turnTimeoutMs = Math.min(
+      DEFAULT_TURN_TIMEOUT_MS,
+      Math.max(4_000, Math.floor((remainingMs - 1_000) / remainingSpeakers)),
+    );
 
-    onEvent({ type: 'speaker_start', masterId: master.id, shortName: master.shortName });
+    const quoteSource =
+      results[results.length - 1] ??
+      (lastMasterEntry
+        ? {
+            shortName:
+              lastMasterEntry.masterName ??
+              getMasterById(lastMasterEntry.masterId ?? '')?.shortName ??
+              '上一位',
+            content: lastMasterEntry.content,
+            turnId: lastMasterEntry.turnId,
+          }
+        : undefined);
+
+    const replyTo: ReplyQuoteRef | undefined = quoteSource
+      ? {
+          shortName: quoteSource.shortName,
+          excerpt: makeExcerpt(quoteSource.content),
+          turnId: quoteSource.turnId,
+        }
+      : undefined;
+
+    const turnId = makeTurnId(master.id, i);
+    onEvent({
+      type: 'speaker_start',
+      turnId,
+      masterId: master.id,
+      shortName: master.shortName,
+      roleTag,
+      replyTo,
+    });
+
     const outcome = await produceSingleMasterTurn({
+      turnId,
       master,
       peers: speakerProfiles,
       userMessage: lastUserMessage,
       history,
       mode: 'roundtable',
+      roleTag,
+      replyTo,
       providerConfig,
       previousTurns: results,
       isDebate: true,
       debateRound: debateRoundIndex,
-      priorHighlight,
       signal,
       timeoutMs: turnTimeoutMs,
       demoDelayMs,
+      onEvent,
     });
+
     if (outcome.turn) {
       results.push(outcome.turn);
       if (!signal?.aborted) {
-        onEvent({ type: 'speaker_done', turn: outcome.turn });
+        onEvent({ type: 'speaker_done', turnId, turn: outcome.turn });
       }
     } else if (outcome.error && !signal?.aborted) {
       onEvent({
         type: 'error',
+        turnId,
         message: `${master.shortName}：${outcome.error}`,
         masterId: master.id,
         shortName: master.shortName,

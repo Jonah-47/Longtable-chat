@@ -313,8 +313,81 @@ test('crisis pause survives >40 history items on backend and 8+ consecutive deba
   });
 
   assert.notEqual(d7[0]?.masterId, d8[0]?.masterId);
-  assert.ok(d8[0]?.content.includes('亲密关系里讨好别人'));
   assert.notEqual(d7[0]?.content, d8[0]?.content);
+});
+
+test('OpenAI-compatible provider parses true SSE token streaming via onDelta', async () => {
+  const { generateWithProvider } = await import('../src/providers.js');
+  const deltas: string[] = [];
+  const sseChunks = [
+    'data: {"choices":[{"delta":{"content":"你用了"}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"「装」这个字。"}}]}\n\n',
+    'data: [DONE]\n\n',
+  ];
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of sseChunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+
+  const fakeFetch: typeof fetch = async () =>
+    new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+    });
+
+  const full = await generateWithProvider({
+    config: { provider: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', model: 'llama3' },
+    systemPrompt: 'sys',
+    userPrompt: 'usr',
+    onDelta: (piece) => deltas.push(piece),
+    fetchImpl: fakeFetch,
+  });
+
+  assert.equal(full, '你用了「装」这个字。');
+  assert.deepEqual(deltas, ['你用了', '「装」这个字。']);
+
+  // Truncated OpenAI SSE stream without [DONE] or finish_reason must reject (never emit speaker_done)
+  const truncatedStream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"说到一半"}}]}\n\n'));
+      controller.close();
+    },
+  });
+  await assert.rejects(() =>
+    generateWithProvider({
+      config: { provider: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', model: 'llama3' },
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      onDelta: () => {},
+      fetchImpl: async () =>
+        new Response(truncatedStream, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+        }),
+    }),
+  );
+
+  // Hanging DNS lookup must respect AbortSignal timeout budget
+  const abortCtrl = new AbortController();
+  setTimeout(() => abortCtrl.abort(), 30);
+  await assert.rejects(() =>
+    assertResolvedHostIsSafe('https://slow-dns.example.com/v1', {
+      publicMode: true,
+      signal: abortCtrl.signal,
+      dnsLookup: () => new Promise(() => {}),
+    }),
+  );
+
+  // System prompts for all 5 masters explicitly include non-therapy boundary
+  const { buildMasterSystemPrompt, getMasters } = await import('../src/personas.js');
+  const allMasters = getMasters();
+  for (const m of allMasters) {
+    const prompt = buildMasterSystemPrompt(m, { peers: allMasters, mode: 'roundtable', roleTag: 'lead' });
+    assert.ok(prompt.includes('绝不替代专业心理治疗'), `${m.id} prompt missing therapy boundary`);
+  }
 });
 
 test('Vercel api/*.ts handlers handle pre-parsed req.body, Content-Length 413, and NDJSON streaming', async () => {

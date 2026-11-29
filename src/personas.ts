@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ChatMode, HistoryItem, MasterId, MasterProfile } from './types.js';
+import type { ChatMode, HistoryItem, MasterId, MasterProfile, SpeakerRoleTag } from './types.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -74,22 +74,90 @@ export function parseMentionedMasters(message: string): MasterId[] {
   return found.sort((a, b) => a.index - b.index).map((entry) => entry.id);
 }
 
+function scoreMasterForMessage(masterId: MasterId, message: string): number {
+  const t = message.toLowerCase();
+  if (masterId === 'jung' && /梦|意象|面具|演戏|空|两面|矛盾|dream/.test(t)) return 4;
+  if (masterId === 'adler' && /拖延|一拖再拖|拒绝|讨好|不敢|别人怎么看|行动|比较|自卑/.test(t)) return 4;
+  if (masterId === 'freud' && /反复|总是|原生|父母|控制|口误|委屈|愧疚|害怕/.test(t)) return 4;
+  if (masterId === 'rogers' && /累|难受|委屈|压抑|喘不过气|崩溃|哭/.test(t)) return 4;
+  if (masterId === 'frankl' && /意义|空虚|迷茫|倦怠|值不值|辞职|活着/.test(t)) return 4;
+  return 1;
+}
+
+/**
+ * Resolves who speaks in this turn:
+ * - Explicit @mentions ALWAYS win (only those mentioned masters reply).
+ * - In `parallel` mode: all active masters reply with short parallel bubbles.
+ * - In `roundtable` live-chat mode: selects 1 best-fit lead + 1 contrasting chime-in speaker (max 2)
+ *   so every turn feels like a real fast-paced group chat rather than 3–5 long essays.
+ */
 export function resolveSpeakers(
   message: string,
   activeMasterIds: MasterId[],
-): { speakers: MasterId[]; mentionedMasters: MasterId[] } {
-  const validActive = activeMasterIds.filter((id, idx, arr) => isValidMasterId(id) && arr.indexOf(id) === idx);
+  options?: { mode?: ChatMode; history?: HistoryItem[] },
+): { speakers: MasterId[]; mentionedMasters: MasterId[]; roleTags: SpeakerRoleTag[] } {
+  const validActive = activeMasterIds.filter(
+    (id, idx, arr) => isValidMasterId(id) && arr.indexOf(id) === idx,
+  );
+  const pool = validActive.length > 0 ? validActive : getDefaultActiveMasterIds();
   const mentionedMasters = parseMentionedMasters(message);
 
   if (mentionedMasters.length > 0) {
-    return { speakers: mentionedMasters, mentionedMasters };
+    return {
+      speakers: mentionedMasters,
+      mentionedMasters,
+      roleTags: mentionedMasters.map(() => 'direct'),
+    };
   }
 
-  if (validActive.length > 0) {
-    return { speakers: validActive, mentionedMasters: [] };
+  const mode = options?.mode ?? 'roundtable';
+  if (mode === 'parallel') {
+    return {
+      speakers: pool,
+      mentionedMasters: [],
+      roleTags: pool.map(() => 'parallel'),
+    };
   }
 
-  return { speakers: getDefaultActiveMasterIds(), mentionedMasters: [] };
+  // Live group-chat pacing: pick 1 lead + 1 chime-in (if >=2 seated)
+  if (pool.length === 1) {
+    return { speakers: [pool[0]!], mentionedMasters: [], roleTags: ['lead'] };
+  }
+
+  const history = options?.history ?? [];
+  const lastMaster = [...history].reverse().find((h) => h.role === 'master')?.masterId;
+  const userTurnCount = history.filter((h) => h.role === 'user').length;
+
+  // Pick lead: balance topic affinity with avoiding the exact same opener every turn
+  const ranked = [...pool].sort((a, b) => {
+    const scoreA = scoreMasterForMessage(a, message) + (a === lastMaster ? -0.5 : 0);
+    const scoreB = scoreMasterForMessage(b, message) + (b === lastMaster ? -0.5 : 0);
+    if (scoreB !== scoreA) return scoreB - scoreA;
+    // Deterministic gentle rotation on ties
+    const idxA = (pool.indexOf(a) + userTurnCount) % pool.length;
+    const idxB = (pool.indexOf(b) + userTurnCount) % pool.length;
+    return idxA - idxB;
+  });
+
+  const lead = ranked[0]!;
+  // Prefer a natural foil for chime-in (e.g., Freud <-> Adler, Jung <-> Adler, Rogers softening Freud/Adler)
+  const preferredFoils: Record<MasterId, MasterId[]> = {
+    freud: ['adler', 'jung', 'rogers', 'frankl'],
+    jung: ['adler', 'freud', 'frankl', 'rogers'],
+    adler: ['freud', 'rogers', 'jung', 'frankl'],
+    rogers: ['adler', 'freud', 'frankl', 'jung'],
+    frankl: ['freud', 'adler', 'jung', 'rogers'],
+  };
+
+  const chime =
+    preferredFoils[lead].find((candidate) => candidate !== lead && pool.includes(candidate)) ??
+    ranked[1]!;
+
+  return {
+    speakers: [lead, chime],
+    mentionedMasters: [],
+    roleTags: ['lead', 'chime'],
+  };
 }
 
 export function buildMasterSystemPrompt(
@@ -97,35 +165,40 @@ export function buildMasterSystemPrompt(
   options: {
     peers: MasterProfile[];
     mode: ChatMode;
+    roleTag?: SpeakerRoleTag;
     isDebate?: boolean;
   },
 ): string {
-  const peerLines = options.peers
+  const peerNotes = options.peers
     .filter((p) => p.id !== master.id)
-    .map((peer) => {
-      const tension = master.tensions[peer.id] ?? '可与其展开建设性思想对话。';
-      return `- ${peer.shortName}（${peer.school}）：${tension}`;
-    })
+    .map((peer) => `- ${peer.shortName}：${master.tensions[peer.id] ?? '可以自然接话或轻微唱反调。'}`)
     .join('\n');
 
-  const modeInstruction = options.isDebate
-    ? '当前处于【圆桌交锋】环节：请直接回应同桌其他大师刚刚提出的观点，明确指出你赞同或反对的地方，并用你的理论框架给出更深一层的拆解，最后抛给用户一个值得沉思的问题。'
-    : options.mode === 'roundtable'
-      ? '当前处于【圆桌交锋】模式：如果本轮已有其他大师先发言，请自然地回应或交锋其中的关键观点（可以点名），不要各说各话；同时紧扣用户的问题给出你的独特洞察。'
-      : '当前处于【平行齐答】模式：请独立从你的学派视角切入用户的问题，给出鲜明、具体的洞察与一个直击核心的追问。';
+  const examplesBlock = master.chatExamples.map((ex) => `「${ex}」`).join('\n');
+
+  const roleGuidance =
+    options.roleTag === 'chime'
+      ? '你现在是【群里插话接茬】：只揪住上一位大师刚说的某一句或漏掉的一个点，自然接一句短话（15–45字，最多2句）。不要重复讲大道理，不要另起炉灶写长段。如果上一位已经问了用户问题，你就别再连环追问。'
+      : options.isDebate
+        ? '你现在是【接着上一句再聊一句】：直接对着群里刚冒出来的分歧回嘴或补一刀（25–55字，1–3句），像老熟人在咖啡桌边拌嘴，短、准、带人味。'
+        : options.mode === 'parallel'
+          ? '你现在是【全员齐答】：用你自己的直觉角度回一句短话（30–65字，1–3句），别展开成小作文。'
+          : '你现在是【群里先接话的主答】：接住用户刚说的一个具体词或细节，用大白话直接聊（30–75字，2–3句）。只在真的想弄清一个具体细节时问一句，说完也可以直接停。';
 
   return [
-    `你正在心理学沙龙圆桌中扮演【${master.name}】（${master.years}，${master.school}）。`,
-    `核心定位：${master.tagline}`,
-    `代表概念：${master.coreConcepts.join('、')}`,
-    `表达风格：${master.voiceStyle}`,
-    peerLines ? `同桌其他大师及你的思想张力：\n${peerLines}` : '',
-    `对话模式要求：${modeInstruction}`,
-    `严格禁忌：\n${master.antiPatterns.map((item) => `- ${item}`).join('\n')}`,
-    '输出规范：',
-    '- 使用与用户相同的语言（默认中文），直接以第一人称自然发言，不要在开头重复写自己的名字或加舞台动作括号（如「推了推眼镜」）。',
-    '- 篇幅克制精炼，控制在 140–260 字左右，让多人同屏阅读流畅有节奏。',
-    '- 保持思想探索与自我觉察边界，绝不提供医学诊断或替代专业心理治疗。',
+    `你在小圈子心理学群聊里扮演【${master.shortName}】（${master.name}，${master.school}）。`,
+    `你的说话习惯：${master.chatAngle} ${master.voiceStyle}`,
+    `说话节奏参考（只学口语短句的语气，严禁照抄例句原话）：\n${examplesBlock}`,
+    peerNotes ? `群里同席的人（接话时只针对对方刚才实际说出的原话，不要臆造对方没提过的话）：\n${peerNotes}` : '',
+    `本条任务：${roleGuidance}`,
+    [
+      '铁律（必须遵守）：',
+      '- 像真人在微信/群聊里打字回消息，用自然日常中文（用户用英文则用口语英文），一条只说一个意思。',
+      '- 严禁 AI 味模板：禁止「不是A而是B」「不仅仅是…更是…」「从XX视角来看」「本质上」「总而言之」、禁止三连排比、禁止端着讲术语定义、禁止鸡汤总结金句。',
+      '- 不要加舞台动作括号（如「推了推眼镜」），不要在开头自报姓名。',
+      '- 猜测留余地，用「是不是」「我倒觉得」「听起来像」；仅做思想对话与自我觉察，绝不下医学诊断，也绝不替代专业心理治疗。',
+      ...master.antiPatterns.map((a) => `- ${a}`),
+    ].join('\n'),
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -136,43 +209,49 @@ export function buildTurnUserPrompt(options: {
   history: HistoryItem[];
   currentRoundTurns: Array<{ shortName: string; school: string; content: string }>;
   isDebate?: boolean;
+  roleTag?: SpeakerRoleTag;
 }): string {
-  const recentHistory = options.history.slice(-14);
+  const recentHistory = options.history.slice(-12);
   const historyBlock =
     recentHistory.length > 0
       ? recentHistory
           .map((item) =>
             item.role === 'user'
-              ? `【来访者/用户】${item.content}`
-              : `【${item.masterName ?? item.masterId ?? '大师'}】${item.content}`,
+              ? `用户：${item.content}`
+              : `${item.masterName ?? item.masterId ?? '大师'}：${item.content}`,
           )
           .join('\n')
-      : '（这是本场沙龙的第一轮对话）';
+      : '（刚开场）';
 
   const currentRoundBlock =
     options.currentRoundTurns.length > 0
-      ? options.currentRoundTurns
-          .map((turn) => `【${turn.shortName}（${turn.school}）】${turn.content}`)
-          .join('\n\n')
+      ? options.currentRoundTurns.map((t) => `${t.shortName}：${t.content}`).join('\n')
       : '';
 
   if (options.isDebate) {
     return [
-      `过往对话记录：\n${historyBlock}`,
-      currentRoundBlock ? `本轮交锋中前面大师刚刚说：\n${currentRoundBlock}` : '',
-      `请围绕用户此前的核心议题（${options.userMessage || '上一轮讨论的主题'}），直接与同桌大师展开一场有锋芒、有深度的思想交锋。`,
+      `最近群聊记录：\n${historyBlock}`,
+      currentRoundBlock ? `刚才群里接着说：\n${currentRoundBlock}` : '',
+      `围绕「${options.userMessage || '刚才聊的事'}」，直接接着上一句再聊一句短话。`,
     ]
       .filter(Boolean)
       .join('\n\n');
   }
 
+  if (options.roleTag === 'chime' && currentRoundBlock) {
+    return [
+      `最近群聊记录：\n${historyBlock}`,
+      `用户刚发：${options.userMessage}`,
+      `同席刚接了这句：\n${currentRoundBlock}`,
+      '请你自然插一句短话（15–45字），接住其中最值得补或反驳的一点。',
+    ].join('\n\n');
+  }
+
   return [
-    `过往对话记录：\n${historyBlock}`,
-    `用户刚刚说：\n${options.userMessage}`,
+    `最近群聊记录：\n${historyBlock}`,
+    `用户刚发：${options.userMessage}`,
     currentRoundBlock
-      ? `本轮中，以下同桌大师已经先一步发言：\n${currentRoundBlock}\n\n现在轮到你发言。请结合用户的话，并对前面大师的观点做出呼应或交锋。`
-      : '现在由你率先发言，回应用户。',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+      ? `本轮前面已经发了：\n${currentRoundBlock}\n轮到你简短回一句。`
+      : '轮到你回一句短话。',
+  ].join('\n\n');
 }

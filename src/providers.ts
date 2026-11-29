@@ -68,13 +68,13 @@ function isNonPublicIpv4(ip: string): boolean {
     a === 0 ||
     a === 10 ||
     a === 127 ||
-    (a === 100 && b >= 64 && b <= 127) || // CGNAT
-    (a === 169 && b === 254) || // Link-local / cloud metadata
-    (a === 172 && b >= 16 && b <= 31) || // RFC1918
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 0 && (c === 0 || c === 2)) ||
-    (a === 192 && b === 168) || // RFC1918
-    (a === 198 && (b === 18 || b === 19)) || // Benchmarking
-    a >= 224 // Multicast & reserved
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
   );
 }
 
@@ -86,7 +86,6 @@ export function isNonPublicIp(address: string): boolean {
   }
   if (ipVersion === 6) {
     if (clean === '::' || clean === '::1') return true;
-    // IPv4-mapped IPv6 (e.g., ::ffff:127.0.0.1 or ::ffff:7f00:1)
     if (clean.startsWith('::ffff:')) {
       const mapped = clean.slice('::ffff:'.length);
       if (net.isIP(mapped) === 4) return isNonPublicIpv4(mapped);
@@ -95,11 +94,8 @@ export function isNonPublicIp(address: string): boolean {
     const firstHextet = clean.split(':')[0] ?? '';
     const firstVal = Number.parseInt(firstHextet || '0', 16);
     if (!Number.isFinite(firstVal)) return true;
-    // Unique Local fc00::/7 (0xfc00..0xfdff)
     if ((firstVal & 0xfe00) === 0xfc00) return true;
-    // Link-Local fe80::/10 (0xfe80..0xfebf)
     if ((firstVal & 0xffc0) === 0xfe80) return true;
-    // Multicast ff00::/8
     if ((firstVal & 0xff00) === 0xff00) return true;
     return false;
   }
@@ -124,7 +120,6 @@ function isPrivateOrInternalHost(hostname: string): boolean {
     return isNonPublicIp(host);
   }
 
-  // Block integer/hex/octal obfuscated IPv4 host forms
   if (/^(?:0x[0-9a-f]+|0[0-7]+|\d+)(?:\.(?:0x[0-9a-f]+|0[0-7]+|\d+)){0,3}$/i.test(host)) {
     return true;
   }
@@ -141,18 +136,10 @@ function getAllowedOpenAiHosts(): string[] {
     .filter(Boolean);
 }
 
-/**
- * Validates user-supplied OpenAI-compatible base URLs:
- * - Rejects embedded credentials, query/hash tokens, obfuscated IP literals, and metadata/link-local hosts.
- * - In public deployments (VERCEL=1 or PUBLIC_MODE=1): strictly requires https://, blocks all loopback/private/internal hosts,
- *   and enforces optional OPENAI_ALLOWED_HOSTS allowlist if configured.
- * - In local mode: requires https:// for external hosts, allows http:// only on loopback for Ollama/LM Studio.
- */
 export function validateOpenAiBaseUrl(rawUrl?: string, options?: { publicMode?: boolean }): string {
   const publicMode = options?.publicMode ?? isPublicDeployment();
   const candidate = (rawUrl ?? '').trim() || getDefaultOpenAiBaseUrl();
 
-  // Pre-check raw authority before URL normalization (catches integer/octal/hex IPv4 forms normalized by WHATWG URL)
   const rawAuthorityMatch = candidate.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/?#]+)/);
   if (rawAuthorityMatch) {
     const rawAuthority = rawAuthorityMatch[1] ?? '';
@@ -216,13 +203,13 @@ export function validateOpenAiBaseUrl(rawUrl?: string, options?: { publicMode?: 
   return parsed.toString().replace(/\/+$/, '');
 }
 
-/**
- * Resolves DNS for outbound custom hosts and verifies every resolved IP is public before connecting.
- */
 export async function assertResolvedHostIsSafe(
   resolvedUrl: string,
-  options?: { publicMode?: boolean; dnsLookup?: DnsLookupFn },
+  options?: { publicMode?: boolean; dnsLookup?: DnsLookupFn; signal?: AbortSignal },
 ): Promise<void> {
+  if (options?.signal?.aborted) {
+    throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+  }
   const publicMode = options?.publicMode ?? isPublicDeployment();
   const parsed = new URL(resolvedUrl);
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -243,8 +230,34 @@ export async function assertResolvedHostIsSafe(
 
   let addresses: Array<{ address: string; family: number }>;
   try {
-    addresses = await lookupFn(host);
-  } catch {
+    const lookupPromise = lookupFn(host);
+    if (options?.signal) {
+      const sig = options.signal;
+      addresses = await new Promise((resolve, reject) => {
+        if (sig.aborted) {
+          reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+          return;
+        }
+        const onAbort = () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        sig.addEventListener('abort', onAbort, { once: true });
+        lookupPromise.then(
+          (res) => {
+            sig.removeEventListener('abort', onAbort);
+            resolve(res);
+          },
+          (err) => {
+            sig.removeEventListener('abort', onAbort);
+            reject(err);
+          },
+        );
+      });
+    } else {
+      addresses = await lookupPromise;
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw err;
+    }
     throw new Error('无法解析目标接口域名，请检查 Base URL。');
   }
 
@@ -259,10 +272,6 @@ export async function assertResolvedHostIsSafe(
   }
 }
 
-/**
- * Resolves the effective OpenAI-compatible API key with strict credential isolation:
- * Server OPENAI_API_KEY is ONLY attached when targeting the server-configured default baseUrl.
- */
 export function resolveOpenAiApiKey(options: {
   requestApiKey?: string;
   resolvedBaseUrl: string;
@@ -313,37 +322,75 @@ function classifySafeProviderError(providerLabel: string, err: unknown): string 
   return `${providerLabel} 调用失败，请检查网络连接、模型名称与 API Key 配置。`;
 }
 
-function withAbortTimeout<T>(promise: Promise<T>, timeoutMs: number, signal?: AbortSignal): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
-      return;
+async function consumeOpenAiSseStream(
+  response: Response,
+  signal: AbortSignal,
+  onDelta?: (text: string) => void,
+): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new Error('接口未返回流式响应体。');
+  }
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let fullText = '';
+  let sawTerminalMarker = false;
+
+  const onAbort = () => {
+    reader.cancel().catch(() => {});
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
+
+  try {
+    while (true) {
+      if (signal.aborted) {
+        throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+      }
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || !line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') {
+          sawTerminalMarker = true;
+          return fullText.trim();
+        }
+        try {
+          const parsed = JSON.parse(payload) as {
+            choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
+          };
+          const choice = parsed.choices?.[0];
+          const piece = choice?.delta?.content;
+          if (typeof piece === 'string' && piece.length > 0) {
+            fullText += piece;
+            onDelta?.(piece);
+          }
+          if (choice?.finish_reason) {
+            sawTerminalMarker = true;
+          }
+        } catch {
+          // ignore malformed SSE keep-alive chunks
+        }
+      }
     }
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+    reader.releaseLock();
+  }
 
-    const timer = setTimeout(() => {
-      reject(Object.assign(new Error('请求超时'), { name: 'AbortError' }));
-    }, timeoutMs);
-
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
-    };
-
-    signal?.addEventListener('abort', onAbort, { once: true });
-
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onAbort);
-        resolve(value);
-      },
-      (err) => {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onAbort);
-        reject(err);
-      },
-    );
-  });
+  if (signal.aborted) {
+    throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+  }
+  if (!sawTerminalMarker) {
+    throw new Error('流式连接提前中断，未能完整接收回复。');
+  }
+  return fullText.trim();
 }
 
 export async function generateWithProvider(options: {
@@ -352,12 +399,15 @@ export async function generateWithProvider(options: {
   userPrompt: string;
   signal?: AbortSignal;
   timeoutMs?: number;
+  maxOutputTokens?: number;
+  onDelta?: (text: string) => void;
   fetchImpl?: typeof fetch;
   dnsLookup?: DnsLookupFn;
 }): Promise<string> {
-  const { config, systemPrompt, userPrompt, signal } = options;
+  const { config, systemPrompt, userPrompt, signal, onDelta } = options;
   const fetchFn = options.fetchImpl ?? fetch;
-  const timeoutMs = Math.max(1_000, Math.min(options.timeoutMs ?? 20_000, 35_000));
+  const timeoutMs = Math.max(1_500, Math.min(options.timeoutMs ?? 14_000, 35_000));
+  const maxOutputTokens = Math.max(80, Math.min(options.maxOutputTokens ?? 220, 480));
 
   if (config.provider === 'gemini') {
     const apiKey = (config.apiKey ?? '').trim() || (process.env.GEMINI_API_KEY ?? '').trim();
@@ -370,36 +420,130 @@ export async function generateWithProvider(options: {
     const model = sanitizeGeminiModel(config.model);
     const client = new GoogleGenAI({ apiKey });
 
-    const callGeminiModel = async (targetModel: string, budgetMs: number): Promise<string> => {
-      const interaction = await withAbortTimeout(
-        client.interactions.create({
-          model: targetModel,
-          system_instruction: systemPrompt,
-          input: userPrompt,
-          store: false,
-        }),
-        budgetMs,
-        signal,
-      );
-      const text = interaction.output_text?.trim();
-      if (!text) {
-        throw new Error('Gemini 未返回有效文本内容。');
+    let emittedAnyText = false;
+
+    const streamGeminiModel = async (targetModel: string, budgetMs: number): Promise<string> => {
+      const timeoutController = new AbortController();
+      const timeoutId = setTimeout(() => timeoutController.abort(), budgetMs);
+      const combinedSignal = signal
+        ? AbortSignal.any([signal, timeoutController.signal])
+        : timeoutController.signal;
+
+      const genConfig: Record<string, unknown> = {
+        max_output_tokens: maxOutputTokens,
+        temperature: 0.9,
+      };
+      if (targetModel.startsWith('gemini-3.5-') || targetModel.startsWith('gemini-4-')) {
+        genConfig.thinking_level = 'minimal';
       }
-      return text;
+
+      let fullText = '';
+      let activeStepType = '';
+      let sawCompleted = false;
+
+      try {
+        const stream = await client.interactions.create(
+          {
+            model: targetModel,
+            system_instruction: systemPrompt,
+            input: userPrompt,
+            store: false,
+            stream: true,
+            generation_config: genConfig as never,
+          },
+          { signal: combinedSignal },
+        );
+
+        const iterator = stream[Symbol.asyncIterator]();
+        const onAbort = () => {
+          iterator.return?.().catch(() => {});
+        };
+        combinedSignal.addEventListener('abort', onAbort, { once: true });
+
+        try {
+          while (true) {
+            if (combinedSignal.aborted) {
+              throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+            }
+            const next = await iterator.next();
+            if (next.done) break;
+            const chunk = next.value as {
+              event_type?: string;
+              status?: string;
+              error?: { message?: string };
+              step?: { type?: string };
+              delta?: { type?: string; text?: string };
+            };
+
+            if (chunk.event_type === 'error') {
+              throw new Error(chunk.error?.message || '上游流式事件返回错误');
+            }
+            if (
+              chunk.event_type === 'interaction.completed' ||
+              chunk.event_type === 'interaction.complete' ||
+              (chunk.event_type === 'interaction.status_update' && chunk.status === 'completed')
+            ) {
+              sawCompleted = true;
+            }
+            if (
+              chunk.event_type === 'interaction.status_update' &&
+              (chunk.status === 'failed' || chunk.status === 'cancelled')
+            ) {
+              throw new Error(`上游交互状态异常：${chunk.status}`);
+            }
+
+            if (chunk.event_type === 'step.start') {
+              activeStepType = chunk.step?.type ?? '';
+            } else if (
+              (chunk.event_type === 'step.delta' || chunk.event_type === 'content.delta') &&
+              chunk.delta?.type === 'text' &&
+              typeof chunk.delta.text === 'string' &&
+              chunk.delta.text.length > 0 &&
+              activeStepType !== 'thought'
+            ) {
+              emittedAnyText = true;
+              fullText += chunk.delta.text;
+              onDelta?.(chunk.delta.text);
+            }
+          }
+        } finally {
+          combinedSignal.removeEventListener('abort', onAbort);
+        }
+
+        if (combinedSignal.aborted) {
+          throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+        }
+        if (!sawCompleted) {
+          throw new Error('Gemini 流式连接提前中断，未能完整接收回复。');
+        }
+        const trimmed = fullText.trim();
+        if (!trimmed) {
+          throw new Error('Gemini 未返回有效文本内容。');
+        }
+        return trimmed;
+      } finally {
+        clearTimeout(timeoutId);
+      }
     };
 
     const startedAt = Date.now();
     try {
-      return await callGeminiModel(model, timeoutMs);
+      return await streamGeminiModel(model, timeoutMs);
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       const isTransientOverload =
         /\b503\b|UNAVAILABLE|high demand|overloaded/i.test(errMsg) ||
         (err instanceof Error && err.name === 'AbortError' && !signal?.aborted);
       const remainingMs = timeoutMs - (Date.now() - startedAt);
-      if (isTransientOverload && model !== GEMINI_TRANSIENT_FALLBACK_MODEL && remainingMs >= 3_000) {
+      // Never auto-switch models after the first token has already been streamed to the user
+      if (
+        !emittedAnyText &&
+        isTransientOverload &&
+        model !== GEMINI_TRANSIENT_FALLBACK_MODEL &&
+        remainingMs >= 3_000
+      ) {
         try {
-          return await callGeminiModel(GEMINI_TRANSIENT_FALLBACK_MODEL, remainingMs);
+          return await streamGeminiModel(GEMINI_TRANSIENT_FALLBACK_MODEL, remainingMs);
         } catch (fallbackErr) {
           throw new Error(classifySafeProviderError('Gemini', fallbackErr));
         }
@@ -410,24 +554,6 @@ export async function generateWithProvider(options: {
 
   if (config.provider === 'openai') {
     const baseUrl = validateOpenAiBaseUrl(config.baseUrl);
-    await assertResolvedHostIsSafe(baseUrl, { dnsLookup: options.dnsLookup });
-
-    const parsedHost = new URL(baseUrl).hostname.toLowerCase();
-    const isLocalHost = !isPublicDeployment() && isLocalLoopbackHost(parsedHost);
-    const { apiKey } = resolveOpenAiApiKey({
-      requestApiKey: config.apiKey,
-      resolvedBaseUrl: baseUrl,
-    });
-
-    if (!apiKey && !isLocalHost) {
-      throw new Error(
-        '当前接口地址未配置可用 API Key（为防凭据泄露，自定义 Base URL 不会复用服务端 Key）。请在「模型设置」填写对应 Key 或切换到离线演示模式。',
-      );
-    }
-
-    const model = (config.model ?? '').trim() || getDefaultOpenAiModel();
-    const endpoint = `${baseUrl}/chat/completions`;
-
     const timeoutController = new AbortController();
     const timeoutId = setTimeout(() => timeoutController.abort(), timeoutMs);
     const combinedSignal = signal
@@ -435,8 +561,30 @@ export async function generateWithProvider(options: {
       : timeoutController.signal;
 
     try {
+      await assertResolvedHostIsSafe(baseUrl, {
+        dnsLookup: options.dnsLookup,
+        signal: combinedSignal,
+      });
+
+      const parsedHost = new URL(baseUrl).hostname.toLowerCase();
+      const isLocalHost = !isPublicDeployment() && isLocalLoopbackHost(parsedHost);
+      const { apiKey } = resolveOpenAiApiKey({
+        requestApiKey: config.apiKey,
+        resolvedBaseUrl: baseUrl,
+      });
+
+      if (!apiKey && !isLocalHost) {
+        throw new Error(
+          '当前接口地址未配置可用 API Key（为防凭据泄露，自定义 Base URL 不会复用服务端 Key）。请在「模型设置」填写对应 Key 或切换到离线演示模式。',
+        );
+      }
+
+      const model = (config.model ?? '').trim() || getDefaultOpenAiModel();
+      const endpoint = `${baseUrl}/chat/completions`;
+
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
+        Accept: 'text/event-stream, application/json',
       };
       if (apiKey) {
         headers.Authorization = `Bearer ${apiKey}`;
@@ -449,8 +597,9 @@ export async function generateWithProvider(options: {
         signal: combinedSignal,
         body: JSON.stringify({
           model,
-          temperature: 0.85,
-          max_tokens: 600,
+          temperature: 0.9,
+          max_tokens: maxOutputTokens,
+          stream: Boolean(onDelta),
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userPrompt },
@@ -460,6 +609,15 @@ export async function generateWithProvider(options: {
 
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
+      }
+
+      const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+      if (contentType.includes('text/event-stream')) {
+        const streamedText = await consumeOpenAiSseStream(response, combinedSignal, onDelta);
+        if (!streamedText) {
+          throw new Error('接口未返回有效文本内容。');
+        }
+        return streamedText;
       }
 
       const data = (await response.json()) as {
@@ -479,6 +637,7 @@ export async function generateWithProvider(options: {
       if (!text) {
         throw new Error('接口未返回有效文本内容。');
       }
+      onDelta?.(text);
       return text;
     } catch (err) {
       throw new Error(classifySafeProviderError('OpenAI 兼容接口', err));

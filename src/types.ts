@@ -4,6 +4,14 @@ export type ChatMode = 'roundtable' | 'parallel';
 
 export type ProviderKind = 'demo' | 'gemini' | 'openai';
 
+export type SpeakerRoleTag = 'lead' | 'chime' | 'direct' | 'parallel';
+
+export interface ReplyQuoteRef {
+  shortName: string;
+  excerpt: string;
+  turnId?: string;
+}
+
 export interface MasterProfile {
   id: MasterId;
   name: string;
@@ -19,12 +27,15 @@ export interface MasterProfile {
   coreConcepts: string[];
   signatureQuestions: string[];
   voiceStyle: string;
+  chatAngle: string;
+  chatExamples: string[];
   tensions: Partial<Record<MasterId, string>>;
   antiPatterns: string[];
 }
 
 export interface HistoryItem {
   role: 'user' | 'master' | 'crisis';
+  turnId?: string;
   masterId?: MasterId;
   masterName?: string;
   content: string;
@@ -38,6 +49,7 @@ export interface ProviderConfig {
 }
 
 export interface MasterTurnResult {
+  turnId: string;
   masterId: MasterId;
   masterName: string;
   shortName: string;
@@ -46,6 +58,8 @@ export interface MasterTurnResult {
   monogram: string;
   content: string;
   respondingTo: string[];
+  replyTo?: ReplyQuoteRef;
+  roleTag?: SpeakerRoleTag;
   providerUsed: ProviderKind;
   isFallback?: boolean;
   error?: string;
@@ -67,11 +81,21 @@ export type StreamEvent =
     }
   | {
       type: 'speaker_start';
+      turnId: string;
       masterId: MasterId;
       shortName: string;
+      roleTag?: SpeakerRoleTag;
+      replyTo?: ReplyQuoteRef;
+    }
+  | {
+      type: 'speaker_delta';
+      turnId: string;
+      masterId: MasterId;
+      text: string;
     }
   | {
       type: 'speaker_done';
+      turnId: string;
       turn: MasterTurnResult;
     }
   | {
@@ -82,6 +106,7 @@ export type StreamEvent =
   | {
       type: 'error';
       message: string;
+      turnId?: string;
       masterId?: MasterId;
       shortName?: string;
     }

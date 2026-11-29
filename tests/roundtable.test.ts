@@ -193,7 +193,7 @@ test('loadDotEnvFiles loads .env.local with precedence over .env and updates get
   }
 });
 
-test('roundtable mode runs sequentially with cross-talk while parallel mode runs independently', async () => {
+test('live-chat roundtable emits 1 lead + 1 chime-in with streaming deltas and replyTo, while parallel emits all active masters', async () => {
   const roundtableEvents: StreamEvent[] = [];
   const rtTurns = await runChatRound({
     message: '我明知道任务很重要却一拖再拖，拖完又特别自责',
@@ -205,17 +205,17 @@ test('roundtable mode runs sequentially with cross-talk while parallel mode runs
     demoDelayMs: 0,
   });
 
-  assert.equal(rtTurns.length, 3);
-  assert.deepEqual(rtTurns[0]?.respondingTo, []);
-  assert.deepEqual(rtTurns[1]?.respondingTo, ['弗洛伊德']);
-  assert.deepEqual(rtTurns[2]?.respondingTo, ['弗洛伊德', '荣格']);
-  assert.ok(rtTurns[1]?.content.includes('弗洛伊德'));
-  assert.ok(rtTurns[2]?.content.includes('拖延'));
+  // Live group-chat mode selects 1 lead + 1 chime-in (max 2 short messages)
+  assert.equal(rtTurns.length, 2);
+  assert.equal(rtTurns[0]?.roleTag, 'lead');
+  assert.equal(rtTurns[1]?.roleTag, 'chime');
+  assert.ok(rtTurns[1]?.replyTo?.turnId === rtTurns[0]?.turnId);
+  assert.ok(roundtableEvents.some((e) => e.type === 'speaker_delta'));
   assert.ok(roundtableEvents.some((e) => e.type === 'done'));
 
   const parallelTurns = await runChatRound({
     message: '我最近总是做同一个噩梦',
-    activeMasterIds: ['freud', 'jung'],
+    activeMasterIds: ['freud', 'jung', 'adler'],
     mode: 'parallel',
     history: [],
     providerConfig: { provider: 'demo' },
@@ -223,32 +223,36 @@ test('roundtable mode runs sequentially with cross-talk while parallel mode runs
     demoDelayMs: 0,
   });
 
-  assert.equal(parallelTurns.length, 2);
+  assert.equal(parallelTurns.length, 3);
   assert.deepEqual(parallelTurns[0]?.respondingTo, []);
   assert.deepEqual(parallelTurns[1]?.respondingTo, []);
 });
 
-test('consecutive offline debate rounds rotate opening speakers and vary content', async () => {
+test('consecutive offline debate rounds rotate speakers, quote previous turn, and vary content', async () => {
   const baseHistory = [
     { role: 'user' as const, content: '我总是在关系里讨好别人' },
-    { role: 'master' as const, masterId: 'freud' as const, masterName: '弗洛伊德', content: '第一轮弗洛伊德发言。' },
-    { role: 'master' as const, masterId: 'jung' as const, masterName: '荣格', content: '第一轮荣格发言。' },
-    { role: 'master' as const, masterId: 'adler' as const, masterName: '阿德勒', content: '第一轮阿德勒发言。' },
+    { role: 'master' as const, turnId: 't_1', masterId: 'freud' as const, masterName: '弗洛伊德', content: '第一轮弗洛伊德发言。' },
+    { role: 'master' as const, turnId: 't_2', masterId: 'adler' as const, masterName: '阿德勒', content: '第一轮阿德勒插话。' },
   ];
 
   const debate1 = await runDebateRound({
+    topic: '我总是在关系里讨好别人',
+    debateRound: 0,
     activeMasterIds: ['freud', 'jung', 'adler'],
     history: baseHistory,
     providerConfig: { provider: 'demo' },
     onEvent: () => {},
     demoDelayMs: 0,
   });
-  assert.equal(debate1[0]?.masterId, 'jung');
+  assert.equal(debate1.length, 2);
+  assert.notEqual(debate1[0]?.masterId, 'adler');
+  assert.equal(debate1[0]?.replyTo?.turnId, 't_2');
 
   const historyAfterDebate1 = [
     ...baseHistory,
     ...debate1.map((t) => ({
       role: 'master' as const,
+      turnId: t.turnId,
       masterId: t.masterId,
       masterName: t.shortName,
       content: t.content,
@@ -256,18 +260,16 @@ test('consecutive offline debate rounds rotate opening speakers and vary content
   ];
 
   const debate2 = await runDebateRound({
+    topic: '我总是在关系里讨好别人',
+    debateRound: 1,
     activeMasterIds: ['freud', 'jung', 'adler'],
     history: historyAfterDebate1,
     providerConfig: { provider: 'demo' },
     onEvent: () => {},
     demoDelayMs: 0,
   });
-  assert.equal(debate2[0]?.masterId, 'adler');
+  assert.equal(debate2.length, 2);
   assert.notEqual(debate1[0]?.content, debate2[0]?.content);
-  assert.notEqual(
-    debate1.find((t) => t.masterId === 'freud')?.content,
-    debate2.find((t) => t.masterId === 'freud')?.content,
-  );
 });
 
 test('frontend state keeps API keys memory-only, preserves active sessions past 30, bounds history, and exports crisis contacts', async () => {
@@ -389,14 +391,14 @@ test('HTTP server serves masters, favicon, clean 413 on oversized body, streams 
     const hugeBody = (await hugeRes.json()) as { error: string };
     assert.ok(hugeBody.error.includes('100KB'));
 
-    // Streaming NDJSON chat
+    // Streaming NDJSON chat (parallel mode returns all 4 active masters + speaker_delta events)
     const chatRes = await fetch(`${baseUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message: '我最近对工作感到非常空虚和倦怠',
         activeMasterIds: ['freud', 'jung', 'adler', 'frankl'],
-        mode: 'roundtable',
+        mode: 'parallel',
         history: [],
         provider: 'demo',
       }),
@@ -408,6 +410,7 @@ test('HTTP server serves masters, favicon, clean 413 on oversized body, streams 
       .map((line) => JSON.parse(line) as StreamEvent);
     const doneTurns = lines.filter((e) => e.type === 'speaker_done');
     assert.equal(doneTurns.length, 4);
+    assert.ok(lines.some((e) => e.type === 'speaker_delta'));
 
     // Crisis interception over HTTP
     const crisisRes = await fetch(`${baseUrl}/api/chat`, {

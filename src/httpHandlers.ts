@@ -189,7 +189,8 @@ function sanitizeHistory(raw: unknown): HistoryItem[] {
         ? record.masterId
         : undefined;
     const masterName = typeof record.masterName === 'string' ? record.masterName.slice(0, 40) : undefined;
-    items.push({ role, content, masterId, masterName });
+    const turnId = typeof record.turnId === 'string' ? record.turnId.slice(0, 64) : undefined;
+    items.push({ role, content, masterId, masterName, turnId });
   }
 
   if (sawPriorCrisis && !items.some((i) => i.role === 'crisis')) {
