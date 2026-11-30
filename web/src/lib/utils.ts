@@ -47,7 +47,7 @@ export function applyDocumentTheme(theme: ThemeChoice): void {
     document.documentElement.dataset.theme = normalized;
     const meta = document.getElementById('themeColorMeta');
     if (meta) {
-      meta.setAttribute('content', normalized === 'vienna' ? '#12110F' : '#F6F2EA');
+      meta.setAttribute('content', normalized === 'vienna' ? '#09090B' : '#F6F3EC');
     }
   }
   try {

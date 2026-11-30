@@ -12,11 +12,11 @@ interface AvatarProps {
 }
 
 const SIZE_MAP = {
-  xs: { cls: 'h-5 w-5 text-[9px]', px: 20 },
-  sm: { cls: 'h-7 w-7 text-[11px]', px: 28 },
+  xs: { cls: 'h-6 w-6 text-xs', px: 24 },
+  sm: { cls: 'h-8 w-8 text-xs', px: 32 },
   md: { cls: 'h-10 w-10 text-xs', px: 40 },
-  lg: { cls: 'h-14 w-14 text-lg', px: 56 },
-  hero: { cls: 'h-16 w-16 sm:h-20 sm:w-20 text-xl sm:text-2xl', px: 80 },
+  lg: { cls: 'h-14 w-14 text-base', px: 56 },
+  hero: { cls: 'h-16 w-16 sm:h-20 sm:w-20 text-base', px: 80 },
 };
 
 export function Avatar({
@@ -35,7 +35,7 @@ export function Avatar({
   return (
     <span
       className={cn(
-        'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface-muted)] font-editorial font-semibold text-[var(--ink-muted)] select-none',
+        'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface-muted)] font-editorial font-medium text-[var(--ink-muted)] select-none',
         spec.cls,
         size === 'hero' && 'border-0 shadow-[var(--portrait-ring)]',
         className,

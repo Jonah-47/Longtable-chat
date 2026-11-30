@@ -1,11 +1,12 @@
 import {
   ArrowDown,
-  Contrast,
   Download,
   Menu,
   MessageCircle,
   MoreHorizontal,
-  Plus,
+  Moon,
+  Settings,
+  Sun,
   Undo2,
 } from 'lucide-react';
 import { domMax, LazyMotion, MotionConfig } from 'motion/react';
@@ -19,8 +20,6 @@ import { RosterModal } from './components/RosterModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { TableRail } from './components/TableRail';
-import { Avatar } from './components/ui/Avatar';
-import { BrandMark } from './components/ui/BrandMark';
 import { Popover, PopoverContent, PopoverTrigger } from './components/ui/Popover';
 import { TooltipProvider } from './components/ui/Tooltip';
 import { WelcomeSalon } from './components/WelcomeSalon';
@@ -55,7 +54,7 @@ import {
   recordClientLog,
   setActiveClientRequestId,
 } from './lib/telemetry';
-import { applyDocumentTheme, cn, createId } from './lib/utils';
+import { applyDocumentTheme, cn, createId, normalizeTheme } from './lib/utils';
 import type {
   AppPreferences,
   ChatSession,
@@ -100,7 +99,7 @@ export function App() {
   // UI & Modal states
   const [composerText, setComposerText] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [rosterOpen, setRosterOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profileMaster, setProfileMaster] = useState<MasterProfile | null>(null);
@@ -186,6 +185,7 @@ export function App() {
 
   // Bootstrap archive + server catalog
   useEffect(() => {
+    applyDocumentTheme(normalizeTheme(document.documentElement.dataset.theme));
     let active = true;
     async function boot() {
       const bootReqId = createClientRequestId('boot');
@@ -1281,12 +1281,22 @@ export function App() {
     Boolean(currentSession?.items.some((i) => i.role === 'master')) &&
     seatedMasters.length >= 2;
 
-  const providerLabel =
-    prefs.provider === 'demo'
-      ? '离线演示'
-      : prefs.provider === 'gemini'
-        ? `Gemini · ${effectiveGeminiModel}`
-        : `OpenAI · ${effectiveOpenAiModel}`;
+  const handleExportLogs = async () => {
+    const { ndjson, count } = await exportClientLogsNdjson();
+    const stamp = new Date().toISOString().slice(0, 10);
+    const blob = new Blob([ndjson || ''], { type: 'application/x-ndjson;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `longtable-observability-${stamp}.ndjson`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`已导出 ${count} 条链路与存储日志（NDJSON）`);
+  };
+
+  const ThemeIcon = prefs.theme === 'paper' ? Moon : Sun;
+  const topbarButton = 'inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-md px-2 text-sm text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]';
+  const menuAction = 'flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-[var(--surface-hover)]';
 
   const quoteCardPinNote = quoteCardTurn?.turnId
     ? currentSession?.pinnedQuotes.find((p) => p.turnId === quoteCardTurn.turnId)?.note
@@ -1297,152 +1307,60 @@ export function App() {
       <MotionConfig reducedMotion="user">
       <TooltipProvider>
         <div className="flex h-[100dvh] flex-col overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
-          {/* Strictly 1-Row Editorial Topbar */}
-          <header className="z-20 flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--topbar-bg)] px-3 backdrop-blur-xl sm:px-5">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <header className="z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--canvas)] px-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2">
               <button
                 type="button"
                 aria-label="打开长桌列表与会话侧栏"
                 aria-expanded={sidebarOpen}
-                onClick={() => setSidebarOpen((o) => !o)}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] lg:hidden"
+                onClick={() => setSidebarOpen((open) => !open)}
+                className={cn(topbarButton, 'w-8 lg:hidden')}
               >
-                <Menu className="h-4 w-4" strokeWidth={1.75} />
+                <Menu className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
               </button>
-
-              <div className="flex shrink-0 items-center gap-2.5">
-                <BrandMark />
-                <div className="min-w-0">
-                  <h1 className="font-editorial m-0 text-[16px] font-semibold leading-tight tracking-tight text-[var(--ink)]">
-                    长桌
-                  </h1>
-                  <p className="m-0 hidden text-[11px] leading-tight text-[var(--ink-muted)] sm:block">
-                    {currentRoom?.name || '心理学桌'}
-                  </p>
-                </div>
-              </div>
-
-              {/* Seated Trigger Pill */}
-              <button
-                type="button"
-                onClick={() => setRosterOpen(true)}
-                title="调整本桌入席人物（全库 40 位自由组合）"
-                className="ml-auto flex min-w-0 max-w-[200px] items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] py-1 pr-2 pl-1.5 text-xs transition-colors hover:border-[var(--border-strong)] sm:ml-2 sm:max-w-[300px]"
-              >
-                <span className="flex shrink-0 items-center -space-x-1.5" aria-hidden="true">
-                  {seatedMasters.slice(0, 4).map((m) => (
-                    <Avatar
-                      key={m.id}
-                      src={m.avatar}
-                      monogram={m.monogram}
-                      name={m.shortName}
-                      size="xs"
-                      eager
-                      decorative
-                      className="h-6 w-6 ring-1 ring-[var(--surface)]"
-                    />
-                  ))}
-                </span>
-                <span className="truncate text-[var(--ink-muted)]">
-                  {seatedMasters.map((m) => m.shortName).join('、')}
-                </span>
-                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
-                  <Plus className="h-3 w-3" strokeWidth={2.2} />
-                </span>
-              </button>
+              <span className="truncate text-base font-medium">{currentRoom?.name || '长桌'}</span>
             </div>
 
-            {/* Desktop Controls */}
-            <div className="hidden shrink-0 items-center gap-2 lg:flex">
+            <div className="flex shrink-0 items-center gap-2">
+              <button type="button" onClick={() => setRosterOpen(true)} className={topbarButton}>
+                席位 {seatedMasters.length}
+              </button>
               <button
                 type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--ink)] transition-colors hover:border-[var(--border-strong)]"
+                aria-label={`切换至${prefs.theme === 'paper' ? '暗夜模式' : '暖纸白昼'}`}
+                title={`切换至${prefs.theme === 'paper' ? '暗夜模式' : '暖纸白昼'}`}
+                onClick={() => updatePrefs((prev) => ({ ...prev, theme: prev.theme === 'paper' ? 'vienna' : 'paper' }))}
+                className={cn(topbarButton, 'w-8')}
               >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'h-2 w-2 rounded-full',
-                    prefs.provider === 'demo' ? 'bg-[var(--ink-dim)]' : 'bg-[var(--live)]',
-                  )}
-                />
-                <span className="max-w-[175px] truncate">{providerLabel}</span>
+                <ThemeIcon className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
               </button>
-
-              <button
-                type="button"
-                onClick={handleExportMarkdown}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--ink-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>导出</span>
-              </button>
-
-              <button
-                type="button"
-                aria-label={`切换光线（当前：${prefs.theme === 'paper' ? '暖纸白昼' : '维也纳暗夜'}）`}
-                title="切换暖纸白昼 / 维也纳暗夜"
-                onClick={() =>
-                  updatePrefs((p) => ({ ...p, theme: p.theme === 'paper' ? 'vienna' : 'paper' }))
-                }
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
-              >
-                <Contrast className="h-4 w-4" strokeWidth={1.75} />
-              </button>
-            </div>
-
-            {/* Mobile ⋯ Popover */}
-            <div className="lg:hidden">
-              <Popover open={mobileMoreOpen} onOpenChange={setMobileMoreOpen}>
+              <Popover open={moreOpen} onOpenChange={setMoreOpen}>
                 <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="更多设置与导出选项"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]"
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
+                  <button type="button" aria-label="设置与导出" className={cn(topbarButton, 'w-8')}>
+                    <MoreHorizontal className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
                   </button>
                 </PopoverTrigger>
-                <PopoverContent align="end" className="w-56 space-y-1 p-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMoreOpen(false);
-                      setSettingsOpen(true);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-                  >
-                    <span
-                      className={cn(
-                        'h-2 w-2 shrink-0 rounded-full',
-                        prefs.provider === 'demo' ? 'bg-[var(--ink-dim)]' : 'bg-[var(--live)]',
-                      )}
-                    />
-                    <span className="truncate">{providerLabel}</span>
+                <PopoverContent align="end" className="w-56">
+                  <button type="button" className={menuAction} onClick={() => {
+                    setMoreOpen(false);
+                    setSettingsOpen(true);
+                  }}>
+                    <Settings className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+                    模型设置
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMoreOpen(false);
-                      handleExportMarkdown();
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-                  >
-                    <Download className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-                    <span>导出对话 Markdown</span>
+                  <button type="button" className={menuAction} onClick={() => {
+                    setMoreOpen(false);
+                    handleExportMarkdown();
+                  }}>
+                    <Download className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+                    导出对话 Markdown
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMoreOpen(false);
-                      updatePrefs((p) => ({ ...p, theme: p.theme === 'paper' ? 'vienna' : 'paper' }));
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-                  >
-                    <Contrast className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-                    <span>
-                      切换至{prefs.theme === 'paper' ? '维也纳暗夜' : '暖纸白昼'}
-                    </span>
+                  <button type="button" className={menuAction} onClick={() => {
+                    setMoreOpen(false);
+                    void handleExportLogs();
+                  }}>
+                    <Download className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+                    导出排查日志
                   </button>
                 </PopoverContent>
               </Popover>
@@ -1455,18 +1373,18 @@ export function App() {
               open={sidebarOpen}
               rooms={rooms}
               currentRoomId={prefs.currentRoomId}
-              roomActiveMasterIds={prefs.roomActiveMasterIds}
               masters={masters}
               sessions={sessions}
               currentSessionId={currentSessionId}
-              theme={prefs.theme}
-              disclaimer={currentRoom?.disclaimer || serverConfig.disclaimer}
               onClose={() => setSidebarOpen(false)}
               onSwitchRoom={handleSwitchRoom}
               onSelectSession={handleSelectSession}
               onDeleteSession={handleDeleteSession}
               onNewSession={() => handleNewSession()}
-              onChangeTheme={(theme) => updatePrefs((p) => ({ ...p, theme }))}
+              onOpenSettings={() => {
+                setSidebarOpen(false);
+                setSettingsOpen(true);
+              }}
               onExportBackup={handleExportJsonBackup}
               onImportBackup={(file) => void handleImportJsonBackup(file)}
             />
@@ -1511,13 +1429,12 @@ export function App() {
                   autoScrollLockedRef.current = near;
                   setShowScrollBottom(!near);
                 }}
-                className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-8"
+                className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-8"
               >
                 {!hasConversation && currentRoom ? (
                   <WelcomeSalon
                     room={currentRoom}
                     seatedMasters={seatedMasters}
-                    allMasters={masters}
                     salons={salons}
                     onInspectMaster={setProfileMaster}
                     onStartSalon={handleStartSalon}
@@ -1550,7 +1467,7 @@ export function App() {
               </div>
 
               {/* Floating Utilities: Return-to-prev, Scroll-to-bottom, Continue Debate */}
-              <div className="pointer-events-none flex flex-wrap items-center justify-center gap-2 px-4 pb-1">
+              <div className="pointer-events-none flex flex-wrap items-center justify-center gap-2 px-4">
                 {returnScrollPos !== null && (
                   <button
                     type="button"
@@ -1558,9 +1475,9 @@ export function App() {
                       chatScrollRef.current?.scrollTo({ top: returnScrollPos, behavior: 'smooth' });
                       setReturnScrollPos(null);
                     }}
-                    className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-border)] bg-[var(--popover-bg)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent)] shadow-[var(--shadow-card)] backdrop-blur-lg"
+                    className="pointer-events-auto inline-flex items-center gap-2 rounded-md px-2 py-2 text-xs text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]"
                   >
-                    <Undo2 className="h-3.5 w-3.5" />
+                    <Undo2 className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
                     <span>回到刚才阅读处</span>
                   </button>
                 )}
@@ -1572,9 +1489,9 @@ export function App() {
                       autoScrollLockedRef.current = true;
                       scrollToBottom(true);
                     }}
-                    className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--popover-bg)] px-3.5 py-1.5 text-xs font-medium text-[var(--ink)] shadow-[var(--shadow-card)] backdrop-blur-lg"
+                    className="pointer-events-auto inline-flex items-center gap-2 rounded-md px-2 py-2 text-xs text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]"
                   >
-                    <ArrowDown className="h-3.5 w-3.5" />
+                    <ArrowDown className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
                     <span>回到最新</span>
                   </button>
                 )}
@@ -1583,9 +1500,9 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => void handleTriggerDebate()}
-                    className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--popover-bg)] px-4 py-1.5 text-xs font-medium text-[var(--accent)] shadow-[var(--shadow-card)] backdrop-blur-lg transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-contrast)]"
+                    className="pointer-events-auto inline-flex items-center gap-2 rounded-md px-2 py-2 text-xs font-medium text-[var(--accent)] hover:bg-[var(--surface-hover)]"
                   >
-                    <MessageCircle className="h-3.5 w-3.5" />
+                    <MessageCircle className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
                     <span>让他们再聊一句</span>
                   </button>
                 )}
@@ -1620,7 +1537,7 @@ export function App() {
               {toast && (
                 <div
                   role="status"
-                  className="fixed top-16 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-full border border-[var(--border-strong)] bg-[var(--ink)] px-4 py-2 text-xs text-[var(--canvas)] shadow-[var(--shadow-float)]"
+                  className="fixed top-16 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 whitespace-nowrap rounded-full border border-[var(--border-strong)] bg-[var(--ink)] px-4 py-2 text-xs text-[var(--canvas)] shadow-[var(--shadow-float)]"
                 >
                   <span>{toast.text}</span>
                   {toast.undo && (
@@ -1630,7 +1547,7 @@ export function App() {
                         toast.undo?.();
                         setToast(null);
                       }}
-                      className="font-semibold text-[var(--accent)] underline underline-offset-2"
+                      className="font-medium text-[var(--canvas)] underline underline-offset-2"
                     >
                       撤销
                     </button>
@@ -1662,21 +1579,7 @@ export function App() {
             openaiBaseUrl={prefs.openaiBaseUrl}
             apiKeys={apiKeys}
             passcode={passcode}
-            onExportLogs={() => {
-              void exportClientLogsNdjson().then(({ ndjson, count }) => {
-                const stamp = new Date().toISOString().slice(0, 10);
-                const blob = new Blob([ndjson || ''], {
-                  type: 'application/x-ndjson;charset=utf-8',
-                });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `longtable-observability-${stamp}.ndjson`;
-                a.click();
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-                showToast(`已导出 ${count} 条链路与存储日志（NDJSON）`);
-              });
-            }}
+            onExportLogs={() => void handleExportLogs()}
             onSave={(next) => {
               setApiKeys(next.apiKeys);
               setPasscode(next.passcode);

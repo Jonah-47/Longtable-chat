@@ -36,23 +36,23 @@ export function ProfileModal({ master, onClose }: ProfileModalProps) {
         />
       }
     >
-      <div className="space-y-4 p-5">
+      <div className="space-y-4 p-4">
         {master.livingAuthor && (
-          <div className="inline-block rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-1 text-xs text-[var(--accent)]">
+          <div className="inline-block rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-1 text-xs text-[var(--accent)]">
             在世作家 · 基于公开作品风格的 AI 模拟对话（非本人发言）
           </div>
         )}
 
-        <p className="m-0 text-[15px] leading-[1.75] text-[var(--ink)]">{master.tagline}</p>
+        <p className="m-0 text-base leading-[1.75] text-[var(--ink)]">{master.tagline}</p>
 
         {master.notableWorks.length > 0 && (
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <div className="text-xs font-medium text-[var(--ink-dim)]">代表作品</div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {master.notableWorks.map((w) => (
                 <span
                   key={w}
-                  className="rounded-full border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-0.5 text-xs text-[var(--ink)]"
+                  className="rounded-full border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-xs text-[var(--ink)]"
                 >
                   {w}
                 </span>
@@ -61,13 +61,13 @@ export function ProfileModal({ master, onClose }: ProfileModalProps) {
           </div>
         )}
 
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <div className="text-xs font-medium text-[var(--ink-dim)]">核心视角</div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {master.coreConcepts.map((c) => (
               <span
                 key={c}
-                className="rounded-full border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-0.5 text-xs text-[var(--ink)]"
+                className="rounded-full border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-xs text-[var(--ink)]"
               >
                 {c}
               </span>
@@ -75,16 +75,16 @@ export function ProfileModal({ master, onClose }: ProfileModalProps) {
           </div>
         </div>
 
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <div className="text-xs font-medium text-[var(--ink-dim)]">常会追问</div>
-          <ul className="m-0 list-disc space-y-1.5 pl-5 text-[13.5px] leading-relaxed text-[var(--ink-muted)]">
+          <ul className="m-0 list-disc space-y-2 pl-4 text-sm leading-relaxed text-[var(--ink-muted)]">
             {master.signatureQuestions.map((q) => (
               <li key={q}>{q}</li>
             ))}
           </ul>
         </div>
 
-        <div className="border-t border-[var(--border)] pt-3 text-[11.5px] leading-relaxed text-[var(--ink-dim)]">
+        <div className="border-t border-[var(--border)] pt-4 text-xs leading-relaxed text-[var(--ink-dim)]">
           {master.avatarCredit ? (
             <>
               照片来源：{master.avatarCredit.author}（{master.avatarCredit.year}）·{' '}

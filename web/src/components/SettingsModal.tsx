@@ -81,28 +81,28 @@ export function SettingsModal({
       open={open}
       onOpenChange={onOpenChange}
       title="模型与接口设置"
-      description="Key 与访问口令仅存当前页面内存，刷新即自动清除"
+      description="Key 与口令仅存内存，刷新即清除"
       footer={
         <div className="ml-auto flex items-center gap-2">
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="rounded-full border border-[var(--border-strong)] px-4 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+            className="rounded-full border border-[var(--border-strong)] px-4 py-2 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
           >
             取消
           </button>
           <button
             type="submit"
             form="settingsForm"
-            className="rounded-full bg-[var(--ink)] px-5 py-1.5 text-xs font-medium text-[var(--canvas)]"
+            className="rounded-full bg-[var(--ink)] px-4 py-2 text-xs font-medium text-[var(--canvas)]"
           >
             保存设置
           </button>
         </div>
       }
     >
-      <form id="settingsForm" onSubmit={handleSubmit} className="space-y-4 p-5">
-        <div className="space-y-1.5">
+      <form id="settingsForm" onSubmit={handleSubmit} className="space-y-4 p-4">
+        <div className="space-y-2">
           <label htmlFor="providerSelect" className="block text-xs font-medium text-[var(--ink-muted)]">
             对话后端
           </label>
@@ -110,7 +110,7 @@ export function SettingsModal({
             id="providerSelect"
             value={draftProvider}
             onChange={(e) => setDraftProvider(e.target.value as ProviderKind)}
-            className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 py-2 text-sm text-[var(--ink)]"
+            className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-4 py-2 text-sm text-[var(--ink)]"
           >
             <option value="demo">离线演示模式（内置 40 位人物短句模拟，无需 API Key）</option>
             <option value="gemini">Google Gemini API（@google/genai 流式）</option>
@@ -130,8 +130,8 @@ export function SettingsModal({
         </div>
 
         {draftProvider === 'gemini' && (
-          <div className="space-y-3">
-            <div className="space-y-1.5">
+          <div className="space-y-4">
+            <div className="space-y-2">
               <label htmlFor="geminiModelInput" className="block text-xs font-medium text-[var(--ink-muted)]">
                 Gemini 模型
               </label>
@@ -142,7 +142,7 @@ export function SettingsModal({
                 value={draftGeminiModel}
                 onChange={(e) => setDraftGeminiModel(e.target.value)}
                 placeholder="gemini-4-hydrogen"
-                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 py-2 text-sm text-[var(--ink)]"
+                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-4 py-2 text-sm text-[var(--ink)]"
               />
               <datalist id="geminiModelPresets">
                 <option value="gemini-4-hydrogen" />
@@ -152,7 +152,7 @@ export function SettingsModal({
               </datalist>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <label htmlFor="geminiKeyInput" className="block text-xs font-medium text-[var(--ink-muted)]">
                 Gemini API Key（可选，留空使用服务端环境变量）
               </label>
@@ -163,15 +163,15 @@ export function SettingsModal({
                 value={draftGeminiKey}
                 onChange={(e) => setDraftGeminiKey(e.target.value)}
                 placeholder="AIza..."
-                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 py-2 text-sm text-[var(--ink)]"
+                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-4 py-2 text-sm text-[var(--ink)]"
               />
             </div>
           </div>
         )}
 
         {draftProvider === 'openai' && (
-          <div className="space-y-3">
-            <div className="space-y-1.5">
+          <div className="space-y-4">
+            <div className="space-y-2">
               <label htmlFor="openaiBaseUrlInput" className="block text-xs font-medium text-[var(--ink-muted)]">
                 Base URL
               </label>
@@ -181,11 +181,11 @@ export function SettingsModal({
                 value={draftOpenAiUrl}
                 onChange={(e) => setDraftOpenAiUrl(e.target.value)}
                 placeholder="https://api.openai.com/v1"
-                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 py-2 text-sm text-[var(--ink)]"
+                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-4 py-2 text-sm text-[var(--ink)]"
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <label htmlFor="openaiModelInput" className="block text-xs font-medium text-[var(--ink-muted)]">
                 模型名称
               </label>
@@ -195,11 +195,11 @@ export function SettingsModal({
                 value={draftOpenAiModel}
                 onChange={(e) => setDraftOpenAiModel(e.target.value)}
                 placeholder="gpt-4o-mini"
-                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 py-2 text-sm text-[var(--ink)]"
+                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-4 py-2 text-sm text-[var(--ink)]"
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <label htmlFor="openaiKeyInput" className="block text-xs font-medium text-[var(--ink-muted)]">
                 API Key（可选）
               </label>
@@ -210,14 +210,14 @@ export function SettingsModal({
                 value={draftOpenAiKey}
                 onChange={(e) => setDraftOpenAiKey(e.target.value)}
                 placeholder="sk-..."
-                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 py-2 text-sm text-[var(--ink)]"
+                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-4 py-2 text-sm text-[var(--ink)]"
               />
             </div>
           </div>
         )}
 
         {serverConfig.requiresPasscode && (
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <label htmlFor="passcodeSettingsInput" className="block text-xs font-medium text-[var(--ink-muted)]">
               访问口令
             </label>
@@ -228,31 +228,31 @@ export function SettingsModal({
               value={draftPasscode}
               onChange={(e) => setDraftPasscode(e.target.value)}
               placeholder="输入访问口令（刷新页面后自动清除）"
-              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 py-2 text-sm text-[var(--ink)]"
+              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-4 py-2 text-sm text-[var(--ink)]"
             />
           </div>
         )}
 
         {onExportLogs && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2">
             <div className="min-w-0">
               <div className="text-xs font-medium text-[var(--ink)]">运行链路与存储日志</div>
-              <p className="m-0 mt-0.5 text-[11px] text-[var(--ink-dim)]">
+              <p className="mt-2 text-xs text-[var(--ink-dim)]">
                 导出本机请求耗时、异常状态与 IndexedDB 慢查询日志（已脱敏，不含 Key 或口令）
               </p>
             </div>
             <button
               type="button"
               onClick={onExportLogs}
-              className="shrink-0 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--accent-border)]"
+              className="shrink-0 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2 text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--accent-border)]"
             >
               导出排查日志
             </button>
           </div>
         )}
 
-        <p className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--ink-muted)]">
-          隐私保护：你填写的 API Key 与访问口令仅暂存于当前页面内存，绝不会写入 IndexedDB、localStorage、代码仓库或任何导出文件中。
+        <p className="text-xs leading-relaxed text-[var(--ink-dim)]">
+          人物发言由 AI 模拟，仅供思考与讨论。
         </p>
       </form>
     </ModalSheet>

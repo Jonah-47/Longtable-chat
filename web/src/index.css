@@ -1,38 +1,29 @@
+@import url("https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap");
 @import "tailwindcss";
 
-/* ==========================================================================
-   Longtable V2 Unified Editorial Salon Tokens
-   Theme 1 (Default): 暖纸白昼 (Warm Archival Paper — #F6F2EA + Ink + Copper)
-   Theme 2 (Optional): 维也纳暗夜 (Vienna Candlelit Salon — #12110F + Gold)
-   ========================================================================== */
 :root,
 :root[data-theme='paper'] {
-  --canvas: #f6f2ea;
-  --canvas-bg: radial-gradient(circle at 50% 0%, #faf7f0 0%, #f6f2ea 58%);
-  --sidebar: #efe9dd;
-  --surface: #fcf9f3;
-  --surface-muted: #ebe4d6;
-  --surface-hover: rgba(36, 33, 29, 0.048);
-  --user-block: #ebe3d5;
+  --canvas: #f6f3ec;
+  --canvas-bg: var(--canvas);
+  --sidebar: #efece4;
+  --surface: #faf8f3;
+  --surface-muted: #ebe6dc;
+  --surface-hover: rgba(28, 25, 23, 0.045);
+  --user-block: #ebe6dc;
   --user-block-border: rgba(36, 33, 29, 0.08);
-  --topbar-bg: rgba(246, 242, 234, 0.86);
-  --popover-bg: rgba(252, 249, 243, 0.96);
-  --composer-fade: linear-gradient(180deg, rgba(246, 242, 234, 0) 0%, rgba(246, 242, 234, 0.94) 28%, #f6f2ea 100%);
-  --ink: #24211d;
-  --ink-muted: #655d53;
-  --ink-dim: #8f8578;
-  --accent: #9a5d32;
-  --accent-strong: #7e4823;
-  --accent-soft: rgba(154, 93, 50, 0.1);
-  --accent-border: rgba(154, 93, 50, 0.3);
-  --accent-contrast: #fcf9f3;
-  --border: rgba(36, 33, 29, 0.09);
-  --border-strong: rgba(36, 33, 29, 0.17);
-  --quote-bg: rgba(36, 33, 29, 0.036);
-  --quote-hover: rgba(154, 93, 50, 0.08);
+  --popover-bg: var(--surface);
+  --composer-fade: var(--canvas);
+  --ink: #1c1917;
+  --ink-muted: #57534e;
+  --ink-dim: #68625a;
+  --accent: #8f542e;
+  --accent-soft: rgba(143, 84, 46, 0.08);
+  --accent-border: rgba(143, 84, 46, 0.28);
+  --accent-contrast: #faf8f3;
+  --border: rgba(28, 25, 23, 0.08);
+  --border-strong: rgba(28, 25, 23, 0.14);
   --highlight-flash: rgba(154, 93, 50, 0.14);
   --live: #2f7a47;
-  --live-soft: rgba(47, 122, 71, 0.1);
   --danger: #b53a2e;
   --danger-bg: rgba(181, 58, 46, 0.08);
   --danger-border: rgba(181, 58, 46, 0.28);
@@ -40,46 +31,39 @@
   --warn-bg: rgba(184, 126, 26, 0.1);
   --warn-border: rgba(184, 126, 26, 0.32);
   --overlay: rgba(26, 23, 19, 0.34);
-  --shadow-card: 0 1px 3px rgba(36, 33, 29, 0.06), 0 0 0 0.5px rgba(36, 33, 29, 0.06);
+  --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.05);
   --shadow-float: 0 14px 36px -12px rgba(36, 33, 29, 0.14), 0 2px 6px rgba(36, 33, 29, 0.05);
   --portrait-ring: 0 0 0 1px rgba(36, 33, 29, 0.12), 0 10px 26px -10px rgba(36, 33, 29, 0.22);
-  --seat-card-back: linear-gradient(155deg, #f3ecde 0%, #e7dcc7 58%, #dfd0b6 100%);
-  --seat-card-back-frame: rgba(154, 93, 50, 0.34);
-  --seat-card-sheen: linear-gradient(112deg, transparent 22%, rgba(255, 248, 232, 0.72) 48%, rgba(154, 93, 50, 0.22) 56%, transparent 78%);
-  --seat-card-shadow: 0 8px 22px -12px rgba(36, 33, 29, 0.28), 0 1px 3px rgba(36, 33, 29, 0.08);
-  --seat-card-halo: 0 0 0 2px rgba(154, 93, 50, 0.36), 0 10px 26px -8px rgba(154, 93, 50, 0.26);
+  --seat-card-back: var(--surface-muted);
+  --seat-card-shadow: var(--shadow-card);
   --font-serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --panel-blur: none;
   color-scheme: light;
 }
 
 :root[data-theme='vienna'] {
-  --canvas: #12110f;
-  --canvas-bg: radial-gradient(circle at 50% -12%, #221c16 0%, #141210 44%, #12110f 100%);
-  --sidebar: #181613;
-  --surface: #1d1a16;
-  --surface-muted: #26211c;
-  --surface-hover: rgba(244, 234, 218, 0.055);
-  --user-block: #262019;
-  --user-block-border: rgba(207, 169, 108, 0.24);
-  --topbar-bg: rgba(18, 17, 15, 0.86);
-  --popover-bg: rgba(29, 26, 22, 0.96);
-  --composer-fade: linear-gradient(180deg, rgba(18, 17, 15, 0) 0%, rgba(18, 17, 15, 0.94) 28%, #12110f 100%);
-  --ink: #f1ebe0;
-  --ink-muted: #b0a492;
-  --ink-dim: #7f7465;
-  --accent: #cfa96c;
-  --accent-strong: #e2c28b;
-  --accent-soft: rgba(207, 169, 108, 0.14);
-  --accent-border: rgba(207, 169, 108, 0.36);
-  --accent-contrast: #161310;
-  --border: rgba(235, 223, 204, 0.1);
-  --border-strong: rgba(235, 223, 204, 0.2);
-  --quote-bg: rgba(255, 248, 235, 0.04);
-  --quote-hover: rgba(207, 169, 108, 0.11);
-  --highlight-flash: rgba(207, 169, 108, 0.18);
+  --canvas: #09090b;
+  --canvas-bg: var(--canvas);
+  --sidebar: #0e0e11;
+  --surface: rgba(255, 255, 255, 0.04);
+  --surface-muted: #1a1a1d;
+  --surface-hover: rgba(255, 255, 255, 0.055);
+  --user-block: #17171a;
+  --user-block-border: rgba(255, 255, 255, 0.07);
+  --popover-bg: #141417;
+  --composer-fade: var(--canvas);
+  --ink: #f4f4f5;
+  --ink-muted: #a1a1aa;
+  --ink-dim: #8e8e9a;
+  --accent: #e4e4e7;
+  --accent-soft: rgba(255, 255, 255, 0.08);
+  --accent-border: rgba(255, 255, 255, 0.24);
+  --accent-contrast: #09090b;
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --highlight-flash: rgba(255, 255, 255, 0.10);
   --live: #7ec48c;
-  --live-soft: rgba(126, 196, 140, 0.12);
   --danger: #e4867a;
   --danger-bg: rgba(217, 120, 108, 0.12);
   --danger-border: rgba(217, 120, 108, 0.38);
@@ -87,14 +71,13 @@
   --warn-bg: rgba(207, 169, 108, 0.12);
   --warn-border: rgba(207, 169, 108, 0.38);
   --overlay: rgba(0, 0, 0, 0.65);
-  --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(235, 223, 204, 0.08);
-  --shadow-float: 0 18px 44px -12px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(235, 223, 204, 0.1);
-  --portrait-ring: 0 0 0 1.5px rgba(207, 169, 108, 0.36), 0 14px 32px -10px rgba(0, 0, 0, 0.7);
-  --seat-card-back: linear-gradient(155deg, #251f18 0%, #191511 58%, #13100d 100%);
-  --seat-card-back-frame: rgba(207, 169, 108, 0.44);
-  --seat-card-sheen: linear-gradient(112deg, transparent 20%, rgba(244, 217, 164, 0.56) 49%, rgba(207, 169, 108, 0.28) 57%, transparent 78%);
-  --seat-card-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.72), 0 0 0 0.5px rgba(207, 169, 108, 0.2);
-  --seat-card-halo: 0 0 0 2px rgba(207, 169, 108, 0.52), 0 12px 30px -8px rgba(207, 169, 108, 0.34);
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.6);
+  --portrait-ring: 0 0 0 1px rgba(255, 255, 255, 0.18);
+  --seat-card-back: var(--surface-muted);
+  --seat-card-shadow: var(--shadow-card);
+  --panel-blur: blur(16px);
+  --font-serif: var(--font-sans);
   color-scheme: dark;
 }
 
@@ -112,6 +95,8 @@
     color: var(--ink);
     font-family: var(--font-sans);
     font-size: 16px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
     line-height: 1.7;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -124,6 +109,11 @@
   textarea {
     font: inherit;
     color: inherit;
+  }
+
+  strong,
+  b {
+    font-weight: 500;
   }
 
   button {
@@ -144,16 +134,17 @@
   font-family: var(--font-serif);
 }
 
-/* Subtle horizontal edge-fade mask inspired by React Bits Gradual Blur */
-.rail-fade-mask {
-  mask-image: linear-gradient(to right, transparent 0%, black 18px, black calc(100% - 18px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 18px, black calc(100% - 18px), transparent 100%);
+.glass-panel {
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  -webkit-backdrop-filter: var(--panel-blur);
+  backdrop-filter: var(--panel-blur);
 }
 
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -180,8 +171,8 @@
 }
 
 .thinking-dot {
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
   border-radius: 999px;
   background: var(--accent);
   animation: salonPulse 1.15s infinite ease-in-out;
@@ -218,7 +209,7 @@
 .seat-card-3d {
   transform-style: preserve-3d;
   -webkit-transform-style: preserve-3d;
-  will-change: transform, opacity;
+  will-change: transform;
 }
 
 .seat-card-face {
@@ -232,9 +223,12 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .backdrop-blur-md,
-  .backdrop-blur-lg,
-  .backdrop-blur-xl {
+  :root[data-theme='vienna'] {
+    --surface: #141417;
+    --panel-blur: none;
+  }
+
+  .backdrop-blur-md {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }

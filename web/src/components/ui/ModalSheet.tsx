@@ -34,7 +34,7 @@ export function ModalSheet({
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--overlay)] backdrop-blur-md" />
         <Dialog.Content
           className={cn(
-            'fixed z-50 flex flex-col overflow-hidden border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink)] shadow-[var(--shadow-float)] focus:outline-none',
+            'fixed z-50 flex flex-col overflow-hidden border border-[var(--border-strong)] bg-[var(--popover-bg)] text-[var(--ink)] shadow-[var(--shadow-float)] focus:outline-none',
             // Mobile bottom sheet
             'inset-x-0 bottom-0 max-h-[88dvh] rounded-t-2xl',
             // Desktop centered modal
@@ -43,19 +43,19 @@ export function ModalSheet({
           )}
         >
           {/* Mobile sheet grab handle */}
-          <div className="flex justify-center pt-2.5 pb-1 sm:hidden" aria-hidden="true">
-            <span className="h-1 w-9 rounded-full bg-[var(--border-strong)]" />
+          <div className="flex justify-center pt-2 pb-1 sm:hidden" aria-hidden="true">
+            <span className="h-1 w-8 rounded-full bg-[var(--border-strong)]" />
           </div>
 
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] px-5 py-3.5 sm:py-4">
-            <div className="flex min-w-0 items-center gap-3">
+          <div className="flex shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] px-4 py-4 sm:py-4">
+            <div className="flex min-w-0 items-center gap-4">
               {headerExtra}
               <div className="min-w-0">
-                <Dialog.Title className="font-editorial text-[18px] font-semibold leading-snug tracking-tight text-[var(--ink)]">
+                <Dialog.Title className="text-base font-medium leading-snug tracking-tight text-[var(--ink)]">
                   {title}
                 </Dialog.Title>
                 {description && (
-                  <Dialog.Description className="mt-0.5 truncate text-xs text-[var(--ink-muted)]">
+                  <Dialog.Description className="mt-2 text-xs text-[var(--ink-muted)]">
                     {description}
                   </Dialog.Description>
                 )}
@@ -65,14 +65,14 @@ export function ModalSheet({
               aria-label="关闭窗口"
               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]"
             >
-              <X className="h-4 w-4" strokeWidth={1.75} />
+              <X className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
             </Dialog.Close>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
 
           {footer && (
-            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--surface)] px-5 py-3">
+            <div className="flex shrink-0 items-center justify-between gap-4 border-t border-[var(--border)] bg-[var(--surface)] px-4 py-4">
               {footer}
             </div>
           )}

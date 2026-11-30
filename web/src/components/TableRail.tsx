@@ -13,10 +13,6 @@ interface TableRailProps {
   onOpenRoster: () => void;
 }
 
-/**
- * Persistent hairline Table Rail anchoring "who is seated & who is responding to whom"
- * throughout the conversation, reusing Motion Primitives shared layoutId underline.
- */
 export function TableRail({
   seatedMasters,
   liveTurns,
@@ -26,89 +22,56 @@ export function TableRail({
   onOpenRoster,
 }: TableRailProps) {
   const activeLive = liveTurns[liveTurns.length - 1];
-  const activeSpeakerId = activeLive?.masterId;
-
   const statusText = activeLive
     ? activeLive.replyTo
       ? `${activeLive.shortName} 正在回应 ${activeLive.replyTo.shortName}`
       : `${activeLive.shortName} 正在发言…`
-    : isScheduling
-      ? '正在安排发言…'
-      : '点击席位快捷 @点名';
+    : isScheduling ? '正在安排发言…' : '';
 
   return (
-    <div className="shrink-0 border-b border-[var(--border)] bg-[var(--topbar-bg)] backdrop-blur-lg">
-      <div className="mx-auto flex max-w-[740px] items-center justify-between gap-2 px-3.5 py-2 sm:px-6">
-        <div className="rail-fade-mask flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="h-12 shrink-0 border-b border-[var(--border)]">
+      <div className="mx-auto flex h-full max-w-[728px] items-center gap-2 px-4 sm:px-6">
+        <div aria-label="本桌席位" className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-auto [scrollbar-width:none]">
           {seatedMasters.map((master) => {
-            const isSpeaking = master.id === activeSpeakerId;
+            const speaking = master.id === activeLive?.masterId;
             return (
-              <m.div
+              <button
                 key={master.id}
-                initial={{ opacity: 0, scale: 0.92, y: -3 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className="relative flex shrink-0 items-center"
+                type="button"
+                onClick={() => onMentionMaster(master)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  onInspectMaster(master);
+                }}
+                title={`点击 @${master.shortName}（右键查看简介）`}
+                className={cn(
+                  'relative inline-flex h-full shrink-0 items-center gap-2 px-2 text-sm hover:bg-[var(--surface-hover)] focus-visible:outline-offset-[-2px]',
+                  speaking ? 'font-medium text-[var(--ink)]' : 'text-[var(--ink-muted)]',
+                )}
               >
-                <button
-                  type="button"
-                  onClick={() => onMentionMaster(master)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    onInspectMaster(master);
-                  }}
-                  title={`点击 @${master.shortName}（右键查看简介）`}
-                  className={cn(
-                    'group relative inline-flex items-center gap-2 rounded-full px-2 py-1 text-xs transition-colors',
-                    isSpeaking
-                      ? 'bg-[var(--accent-soft)] text-[var(--ink)]'
-                      : 'text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]',
-                  )}
-                >
-                  <Avatar
-                    src={master.avatar}
-                    monogram={master.monogram}
-                    name={master.shortName}
-                    size="xs"
-                    eager
-                    decorative
-                    className={cn(
-                      'h-6 w-6 transition-transform group-hover:scale-105',
-                      isSpeaking && 'ring-1 ring-[var(--accent)]',
-                    )}
+                <Avatar src={master.avatar} monogram={master.monogram} name={master.shortName} size="xs" eager decorative />
+                {master.shortName}
+                {speaking && (
+                  <m.span
+                    layoutId="table-rail-active-underline"
+                    className="absolute inset-x-2 bottom-0 h-0.5 bg-[var(--accent)]"
                   />
-                  <span className={cn('whitespace-nowrap', isSpeaking && 'font-medium text-[var(--ink)]')}>
-                    {master.shortName}
-                  </span>
-                  {isSpeaking && (
-                    <m.span
-                      layoutId="table-rail-active-underline"
-                      transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                      className="absolute right-2.5 bottom-0 left-2.5 h-[2px] rounded-full bg-[var(--accent)]"
-                    />
-                  )}
-                </button>
-              </m.div>
+                )}
+              </button>
             );
           })}
-
-          <button
-            type="button"
-            onClick={onOpenRoster}
-            aria-label="调整本桌入席人物"
-            title="调整本桌席位（全库 40 位可自由组合）"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-dashed border-[var(--border-strong)] text-[var(--ink-muted)] transition-colors hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
-          >
-            <Plus className="h-3.5 w-3.5" strokeWidth={1.8} />
-          </button>
         </div>
 
-        <span className="hidden shrink-0 items-center gap-1.5 text-[11.5px] text-[var(--ink-dim)] sm:inline-flex">
-          {(activeLive || isScheduling) && (
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" aria-hidden="true" />
-          )}
-          <span className="max-w-[190px] truncate">{statusText}</span>
-        </span>
+        {statusText && <span className="sr-only" role="status">{statusText}</span>}
+        <button
+          type="button"
+          onClick={onOpenRoster}
+          aria-label="调整本桌席位"
+          title="调整本桌席位"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]"
+        >
+          <Plus className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+        </button>
       </div>
     </div>
   );

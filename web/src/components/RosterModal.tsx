@@ -84,14 +84,14 @@ export function RosterModal({
               setLimitNotice('');
               if (room) onChangeActiveIds([...room.defaultMasterIds]);
             }}
-            className="rounded-full border border-[var(--border-strong)] bg-[var(--canvas)] px-4 py-1.5 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
+            className="rounded-full border border-[var(--border-strong)] bg-[var(--canvas)] px-4 py-2 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
           >
             恢复本桌默认
           </button>
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="rounded-full bg-[var(--ink)] px-5 py-1.5 text-xs font-medium text-[var(--canvas)]"
+            className="rounded-full bg-[var(--ink)] px-4 py-2 text-xs font-medium text-[var(--canvas)]"
           >
             完成
           </button>
@@ -99,8 +99,8 @@ export function RosterModal({
       }
     >
       {/* Toolbar: Domain Tabs + Search Combobox + Presets */}
-      <div className="sticky top-0 z-10 space-y-2.5 border-b border-[var(--border)] bg-[var(--surface)] px-5 py-3">
-        <div role="tablist" aria-label="按领域筛选" className="flex flex-wrap gap-1.5">
+      <div className="sticky top-0 z-10 space-y-2 border-b border-[var(--border)] bg-[var(--popover-bg)] px-4 py-4">
+        <div role="tablist" aria-label="按领域筛选" className="flex flex-wrap gap-2">
           {(
             [
               { id: 'all', label: `全部 ${masters.length}` },
@@ -127,7 +127,7 @@ export function RosterModal({
                 aria-selected={active}
                 onClick={() => setDomain(tab.id)}
                 className={cn(
-                  'rounded-full border px-3 py-1 text-xs transition-colors',
+                  'rounded-full border px-4 py-1 text-xs transition-colors',
                   active
                     ? 'border-[var(--ink)] bg-[var(--ink)] font-medium text-[var(--canvas)]'
                     : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-muted)] hover:text-[var(--ink)]',
@@ -140,20 +140,20 @@ export function RosterModal({
         </div>
 
         <div className="relative flex items-center">
-          <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--ink-dim)]" />
+          <Search className="h-4 w-4 pointer-events-none absolute left-2 text-[var(--ink-dim)]" strokeWidth={1.6} absoluteStrokeWidth />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜索姓名、英文名、学派或代表作（如 加缪、雪国、村上）…"
             aria-label="搜索人物"
-            className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] py-2 pr-3 pl-9 text-sm text-[var(--ink)] placeholder:text-[var(--ink-dim)]"
+            className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] py-2 pr-4 pl-8 text-sm text-[var(--ink)] placeholder:text-[var(--ink-dim)]"
           />
         </div>
 
         {crossoverRoom?.presets && (room?.id === 'crossover' || domain === 'all') && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-[var(--ink-dim)]">精选组合：</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-[var(--ink-dim)]">精选组合：</span>
             {crossoverRoom.presets.map((p) => (
               <button
                 key={p.id}
@@ -162,7 +162,7 @@ export function RosterModal({
                   setLimitNotice('');
                   onChangeActiveIds([...p.masterIds]);
                 }}
-                className="rounded-full border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-0.5 text-[11.5px] text-[var(--ink-muted)] transition-colors hover:border-[var(--accent-border)] hover:text-[var(--accent)]"
+                className="rounded-full border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-xs text-[var(--ink-muted)] transition-colors hover:border-[var(--accent-border)] hover:text-[var(--accent)]"
               >
                 {p.label}
               </button>
@@ -171,7 +171,7 @@ export function RosterModal({
         )}
 
         {/* Live Seated Pills */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs text-[var(--ink-muted)]">
+        <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-[var(--ink-muted)]">
           <span>
             已入席 {activeMasterIds.length}/{MAX_SEATS}：
           </span>
@@ -181,7 +181,7 @@ export function RosterModal({
             return (
               <span
                 key={id}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--canvas)] py-0.5 pr-2.5 pl-1 text-xs text-[var(--ink)]"
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--canvas)] py-1 pr-2 pl-1 text-xs text-[var(--ink)]"
               >
                 <Avatar src={m.avatar} monogram={m.monogram} name={m.shortName} size="xs" decorative />
                 <span>{m.shortName}</span>
@@ -197,7 +197,7 @@ export function RosterModal({
       </div>
 
       {/* Roster Grid */}
-      <div className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-2 sm:px-5">
+      <div className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-2 sm:px-4">
         {filtered.length === 0 ? (
           <p className="col-span-full py-6 text-center text-sm text-[var(--ink-dim)]">
             没有找到匹配的人物，试试换个姓名或作品名。
@@ -219,7 +219,7 @@ export function RosterModal({
                   type="button"
                   aria-pressed={isActive}
                   onClick={() => toggleMaster(master.id)}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
                 >
                   <Avatar
                     src={master.avatar}
@@ -231,15 +231,15 @@ export function RosterModal({
                     className="h-9 w-9"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-editorial text-[14px] font-semibold text-[var(--ink)]">
+                    <div className="flex items-center gap-2">
+                      <span className="font-editorial text-sm font-medium text-[var(--ink)]">
                         {master.shortName}
                       </span>
-                      <span className="text-[10.5px] text-[var(--ink-dim)]">
+                      <span className="text-xs text-[var(--ink-dim)]">
                         {DOMAIN_LABELS[master.domain]}
                       </span>
                     </div>
-                    <div className="truncate text-[11.5px] text-[var(--ink-muted)]">
+                    <div className="truncate text-xs text-[var(--ink-muted)]">
                       {master.notableWorks[0] ? `${master.school} · ${master.notableWorks[0]}` : master.school}
                     </div>
                   </div>
@@ -252,7 +252,7 @@ export function RosterModal({
                         : 'border-[var(--border-strong)]',
                     )}
                   >
-                    {isActive && <Check className="h-3 w-3" strokeWidth={2.5} />}
+                    {isActive && <Check className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />}
                   </span>
                 </button>
                 <button
@@ -260,9 +260,9 @@ export function RosterModal({
                   onClick={() => onInspectMaster(master)}
                   aria-label={`查看 ${master.name} 介绍`}
                   title={`查看 ${master.shortName} 简介`}
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--ink-dim)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-dim)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
                 >
-                  <Info className="h-3.5 w-3.5" />
+                  <Info className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
                 </button>
               </div>
             );

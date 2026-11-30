@@ -257,7 +257,7 @@ test('V2 client 3-tier safety routing and editorial theme switching (paper <-> v
   assert.equal(resolveEffectiveSafetyState('crisis', { items: [] }), 'crisis');
 
   const dataset: Record<string, string> = {};
-  let themeColor = '#F6F2EA';
+  let themeColor = '#F6F3EC';
   (globalThis as unknown as { document: unknown }).document = {
     documentElement: { dataset },
     getElementById: (id: string) =>
@@ -268,11 +268,11 @@ test('V2 client 3-tier safety routing and editorial theme switching (paper <-> v
 
   applyDocumentTheme('paper');
   assert.equal(dataset.theme, 'paper');
-  assert.equal(themeColor, '#F6F2EA');
+  assert.equal(themeColor, '#F6F3EC');
 
   applyDocumentTheme('vienna');
   assert.equal(dataset.theme, 'vienna');
-  assert.equal(themeColor, '#12110F');
+  assert.equal(themeColor, '#09090B');
 });
 
 test('V2 backend serves curated salons, tiered Gemini thinking levels, targeted replies, expandTurn validation, and roundStatus', async () => {

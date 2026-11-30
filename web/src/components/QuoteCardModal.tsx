@@ -84,7 +84,7 @@ export function QuoteCardModal({
       description="1080×1350 超清书页竖卡 · 仅包含你选中的片段与 AI 沙龙摘录标识"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
-          <div className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface-muted)] p-0.5 text-xs">
+          <div className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface-muted)] p-1 text-xs">
             {(
               [
                 { id: 'paper', label: '暖纸版' },
@@ -96,7 +96,7 @@ export function QuoteCardModal({
                 type="button"
                 onClick={() => setCardTheme(opt.id)}
                 className={cn(
-                  'rounded-full px-3 py-1 transition-colors',
+                  'whitespace-nowrap rounded-full px-2 py-1 transition-colors',
                   cardTheme === opt.id
                     ? 'bg-[var(--surface)] font-medium text-[var(--ink)] shadow-xs'
                     : 'text-[var(--ink-muted)]',
@@ -111,25 +111,25 @@ export function QuoteCardModal({
             type="button"
             disabled={!dataUrl || rendering}
             onClick={handleDownload}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ink)] px-4 py-1.5 text-xs font-medium text-[var(--canvas)] disabled:opacity-40"
+            className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-[var(--ink)] px-2 py-2 sm:px-4 text-xs font-medium text-[var(--canvas)] disabled:opacity-40"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
             <span>导出超清 PNG</span>
           </button>
         </div>
       }
     >
-      <div className="space-y-3 p-5">
+      <div className="space-y-4 p-4">
         <input
           type="text"
           value={note}
           onChange={(e) => setNote(e.target.value)}
           maxLength={38}
           placeholder="可选：在卡片底部加一行自己的批注…"
-          className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 py-2 text-xs text-[var(--ink)]"
+          className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-4 py-2 text-xs text-[var(--ink)]"
         />
 
-        <div className="flex justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3">
+        <div className="flex justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-4">
           {dataUrl ? (
             <img
               src={dataUrl}

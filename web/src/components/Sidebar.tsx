@@ -1,288 +1,176 @@
-import { Bookmark, Download, Plus, Upload, X } from 'lucide-react';
-import { m } from 'motion/react';
+import { Archive, Download, Plus, Settings, Upload, X } from 'lucide-react';
 import { useRef } from 'react';
-import type {
-  ChatSession,
-  MasterProfile,
-  RoomId,
-  RoomProfile,
-  ThemeChoice,
-} from '../types';
+import type { ChatSession, MasterProfile, RoomId, RoomProfile } from '../types';
 import { cn } from '../lib/utils';
-import { Avatar } from './ui/Avatar';
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from './ui/Popover';
 
 interface SidebarProps {
   open: boolean;
   rooms: RoomProfile[];
   currentRoomId: RoomId;
-  roomActiveMasterIds: Record<RoomId, string[]>;
   masters: MasterProfile[];
   sessions: ChatSession[];
   currentSessionId: string | null;
-  theme: ThemeChoice;
-  disclaimer: string;
   onClose: () => void;
   onSwitchRoom: (roomId: RoomId) => void;
   onSelectSession: (sessionId: string) => void;
   onDeleteSession: (sessionId: string) => void;
   onNewSession: () => void;
-  onChangeTheme: (theme: ThemeChoice) => void;
+  onOpenSettings: () => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
 }
+
+const footerAction = 'flex min-h-8 items-center gap-2 rounded-md px-2 py-1 text-sm text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]';
 
 export function Sidebar({
   open,
   rooms,
   currentRoomId,
-  roomActiveMasterIds,
   masters,
   sessions,
   currentSessionId,
-  theme,
-  disclaimer,
   onClose,
   onSwitchRoom,
   onSelectSession,
   onDeleteSession,
   onNewSession,
-  onChangeTheme,
+  onOpenSettings,
   onExportBackup,
   onImportBackup,
 }: SidebarProps) {
   const importRef = useRef<HTMLInputElement>(null);
-  const currentRoom = rooms.find((r) => r.id === currentRoomId);
-  const roomSessions = sessions.filter((s) => s.roomId === currentRoomId);
+  const roomSessions = sessions.filter((session) => session.roomId === currentRoomId);
 
   return (
     <>
       {open && (
         <div
-          className="fixed inset-0 z-30 bg-[var(--overlay)] backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-30 bg-[var(--overlay)] lg:hidden"
           onClick={onClose}
           aria-hidden="true"
         />
       )}
 
       <aside
-        aria-label="四张主题长桌与会话管理"
+        aria-label="长桌与会话"
         className={cn(
-          'flex w-[276px] shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--sidebar)]',
-          'fixed inset-y-0 left-0 z-40 transition-transform duration-200 ease-out lg:static lg:translate-x-0',
-          open ? 'translate-x-0 shadow-[var(--shadow-float)]' : '-translate-x-full pointer-events-none lg:pointer-events-auto',
+          'fixed inset-y-0 left-0 z-40 flex w-[240px] shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--sidebar)] transition-transform lg:visible lg:static lg:translate-x-0',
+          open ? 'translate-x-0 shadow-[var(--shadow-float)] lg:shadow-none' : 'invisible -translate-x-full',
         )}
       >
-        {/* 4 Tables */}
-        <section className="shrink-0 border-b border-[var(--border)] px-3 py-3.5">
-          <div className="mb-2 flex items-center justify-between px-2">
-            <h2 className="m-0 text-[11px] font-semibold tracking-[0.08em] text-[var(--ink-muted)] uppercase">
-              长桌频道
-            </h2>
-            <span className="text-[11px] text-[var(--ink-dim)]">40 位人物</span>
-          </div>
+        <nav aria-label="选择主题桌" className="border-b border-[var(--border)] p-4">
+          {rooms.map((room) => {
+            const active = room.id === currentRoomId;
+            const count = room.domain === 'crossover'
+              ? masters.length
+              : masters.filter((master) => master.domain === room.domain).length;
 
-          <div role="tablist" aria-label="选择主题桌" className="flex flex-col gap-1">
-            {rooms.map((room) => {
-              const isActive = room.id === currentRoomId;
-              const previewIds = (roomActiveMasterIds[room.id] || room.defaultMasterIds).slice(0, 3);
-              const latest = sessions.find((s) => s.roomId === room.id && s.items.length > 0);
-              const domainCount =
-                room.domain === 'crossover'
-                  ? '自由混搭'
-                  : `${masters.filter((m) => m.domain === room.domain).length} 人`;
+            return (
+              <button
+                key={room.id}
+                type="button"
+                aria-current={active ? 'true' : undefined}
+                onClick={() => onSwitchRoom(room.id)}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-[var(--surface-hover)]',
+                  active ? 'bg-[var(--surface)] font-medium text-[var(--ink)]' : 'text-[var(--ink-muted)]',
+                )}
+              >
+                <span>{room.name}</span>
+                <span className="text-xs text-[var(--ink-dim)]" aria-label={`${count} 位可选人物`}>{count}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-              return (
-                <button
-                  key={room.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => onSwitchRoom(room.id)}
-                  className={cn(
-                    'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-all',
-                    isActive
-                      ? 'bg-[var(--surface)] shadow-[var(--shadow-card)]'
-                      : 'hover:bg-[var(--surface-hover)]',
-                  )}
-                >
-                  <span className="flex w-[50px] shrink-0 items-center -space-x-2" aria-hidden="true">
-                    {previewIds.map((id) => {
-                      const m = masters.find((x) => x.id === id);
-                      if (!m) return null;
-                      return (
-                        <Avatar
-                          key={id}
-                          src={m.avatar}
-                          monogram={m.monogram}
-                          name={m.shortName}
-                          size="xs"
-                          eager
-                          decorative
-                          className={cn(
-                            'h-6 w-6 ring-2',
-                            isActive ? 'ring-[var(--surface)]' : 'ring-[var(--sidebar)]',
-                          )}
-                        />
-                      );
-                    })}
-                  </span>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-editorial text-[14px] font-semibold text-[var(--ink)]">
-                        {room.name}
-                      </span>
-                      <span className="shrink-0 text-[10.5px] text-[var(--ink-dim)]">{domainCount}</span>
-                    </div>
-                    <div className="truncate text-[11.5px] text-[var(--ink-muted)]">
-                      {latest ? latest.title : room.subtitle}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Session Archive for Current Table */}
-        <section className="min-h-0 flex-1 overflow-y-auto px-3 py-3.5">
-          <div className="mb-2 flex items-center justify-between px-2">
-            <h2 className="m-0 text-[11px] font-semibold tracking-[0.08em] text-[var(--ink-muted)] uppercase">
-              {currentRoom?.name || '本桌'}记录
-            </h2>
+        <section aria-label="最近对话" className="min-h-0 flex-1 overflow-y-auto p-4">
+          <div className="mb-2 flex items-center justify-between gap-2 px-2">
+            <h2 className="text-xs text-[var(--ink-dim)]">最近对话</h2>
             <button
               type="button"
               onClick={onNewSession}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)]"
+              className="inline-flex items-center gap-1 rounded-md py-1 text-xs font-medium text-[var(--accent)] hover:underline"
             >
-              <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-              <span>新对话</span>
+              <Plus className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+              新对话
             </button>
           </div>
 
-          {roomSessions.length === 0 ? (
+          {roomSessions.length === 0 && (
             <p className="px-2 text-xs text-[var(--ink-dim)]">暂无本桌记录</p>
-          ) : (
-            <div className="flex flex-col gap-1">
-              {roomSessions.map((session) => {
-                const isActive = session.id === currentSessionId;
-                return (
-                  <div
-                    key={session.id}
-                    className={cn(
-                      'group flex items-center gap-1.5 rounded-xl px-2.5 py-2 transition-all',
-                      isActive
-                        ? 'bg-[var(--surface)] shadow-[var(--shadow-card)]'
-                        : 'hover:bg-[var(--surface-hover)]',
-                    )}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSelectSession(session.id)}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <span className="block truncate text-[13px] font-medium text-[var(--ink)]">
-                        {session.title}
-                      </span>
-                      <span className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--ink-dim)]">
-                        <span>{session.items.length} 条记录</span>
-                        {session.pinnedQuotes.length > 0 && (
-                          <span className="inline-flex items-center gap-0.5 text-[var(--accent)]">
-                            <Bookmark className="h-2.5 w-2.5 fill-current" />
-                            {session.pinnedQuotes.length}
-                          </span>
-                        )}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-label={`删除会话 ${session.title}`}
-                      title="删除此会话"
-                      onClick={() => onDeleteSession(session.id)}
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--ink-dim)] opacity-60 transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger)] hover:opacity-100"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
           )}
+          {roomSessions.map((session) => (
+            <div
+              key={session.id}
+              className={cn(
+                'group flex min-h-8 items-center gap-2 rounded-md px-2 hover:bg-[var(--surface-hover)]',
+                session.id === currentSessionId && 'bg-[var(--surface)]',
+              )}
+            >
+              <button
+                type="button"
+                aria-current={session.id === currentSessionId ? 'true' : undefined}
+                onClick={() => onSelectSession(session.id)}
+                title={session.title}
+                className="min-w-0 flex-1 truncate py-1 text-left text-sm"
+              >
+                {session.title}
+              </button>
+              <button
+                type="button"
+                aria-label={`删除会话 ${session.title}`}
+                title="删除此会话"
+                onClick={() => onDeleteSession(session.id)}
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--ink-dim)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger)] lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
+              >
+                <X className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+              </button>
+            </div>
+          ))}
         </section>
 
-        {/* Footer: Archive JSON Backup/Import + Theme Switcher + Disclaimer */}
-        <footer className="shrink-0 space-y-3 border-t border-[var(--border)] bg-[var(--sidebar)] px-3.5 py-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[var(--ink-muted)]">光线</span>
-            <div
-              role="group"
-              aria-label="界面光线主题"
-              className="relative inline-flex rounded-full border border-[var(--border)] bg-[var(--surface-muted)] p-0.5"
-            >
-              {(
-                [
-                  { id: 'paper', label: '暖纸白昼' },
-                  { id: 'vienna', label: '维也纳暗夜' },
-                ] as const
-              ).map((opt) => {
-                const active = theme === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => onChangeTheme(opt.id)}
-                    className={cn(
-                      'relative z-10 rounded-full px-2.5 py-1 text-[11.5px] transition-colors',
-                      active ? 'font-medium text-[var(--ink)]' : 'text-[var(--ink-muted)]',
-                    )}
-                  >
-                    {active && (
-                      <m.span
-                        layoutId="sidebar-theme-pill"
-                        transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                        className="absolute inset-0 -z-10 rounded-full bg-[var(--surface)] shadow-[var(--shadow-card)]"
-                      />
-                    )}
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onExportBackup}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-[11.5px] text-[var(--ink-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
-            >
-              <Download className="h-3.5 w-3.5 shrink-0" />
-              <span>导出备份</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => importRef.current?.click()}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-[11.5px] text-[var(--ink-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
-            >
-              <Upload className="h-3.5 w-3.5 shrink-0" />
-              <span>导入归档</span>
-            </button>
-            <input
-              ref={importRef}
-              type="file"
-              accept="application/json,.json"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) onImportBackup(file);
-                e.target.value = '';
-              }}
-            />
-          </div>
-
-          <p className="m-0 text-[10.5px] leading-[1.52] text-[var(--ink-dim)]">{disclaimer}</p>
+        <footer className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] p-4">
+          <Popover>
+            <PopoverTrigger asChild>
+              <button type="button" className={footerAction}>
+                <Archive className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+                备份
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-40">
+              <PopoverClose asChild>
+                <button type="button" onClick={onExportBackup} className={cn(footerAction, 'w-full')}>
+                  <Download className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+                  导出备份
+                </button>
+              </PopoverClose>
+              <PopoverClose asChild>
+                <button type="button" onClick={() => importRef.current?.click()} className={cn(footerAction, 'w-full')}>
+                  <Upload className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+                  导入备份
+                </button>
+              </PopoverClose>
+            </PopoverContent>
+          </Popover>
+          <input
+            ref={importRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) onImportBackup(file);
+              event.target.value = '';
+            }}
+          />
+          <button type="button" onClick={onOpenSettings} className={footerAction}>
+            <Settings className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+            设置
+          </button>
+          <button type="button" onClick={onClose} aria-label="关闭侧栏" className={cn(footerAction, 'ml-auto lg:hidden')}>
+            <X className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+          </button>
         </footer>
       </aside>
     </>

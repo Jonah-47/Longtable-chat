@@ -67,7 +67,7 @@ function wrapText(
 
 /**
  * Renders a 1080×1350 Retina archival quote card directly on an offscreen Canvas
- * (zero server rendering cost, exact Warm Paper / Vienna Dark editorial typography).
+ * (zero server rendering cost, themed paper or dark presentation).
  */
 export async function renderQuoteCardDataUrl(payload: QuoteCardPayload): Promise<string> {
   const width = 1080;
@@ -79,35 +79,31 @@ export async function renderQuoteCardDataUrl(payload: QuoteCardPayload): Promise
   if (!ctx) throw new Error('浏览器不支持 Canvas 绘图。');
 
   const isDark = payload.theme === 'vienna';
+  const sans = '"Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  const display = isDark ? sans : '"Songti SC", "STSong", "Noto Serif SC", Georgia, serif';
   const palette = isDark
     ? {
-        bgTop: '#1A1612',
-        bgBottom: '#12110F',
-        ink: '#F1EBE0',
-        muted: '#B0A492',
-        dim: '#7F7465',
-        accent: '#CFA96C',
-        border: 'rgba(235, 223, 204, 0.14)',
-        quoteBg: 'rgba(255, 248, 235, 0.045)',
-        tableDot: '#CFA96C',
+        background: '#09090B',
+        ink: '#F4F4F5',
+        muted: '#A1A1AA',
+        dim: '#8e8e9a',
+        accent: '#E4E4E7',
+        border: 'rgba(255, 255, 255, 0.14)',
+        quoteBg: 'rgba(255, 255, 255, 0.045)',
+        tableDot: '#E4E4E7',
       }
     : {
-        bgTop: '#FAF6EE',
-        bgBottom: '#F3EDE2',
-        ink: '#24211D',
-        muted: '#655D53',
-        dim: '#8F8578',
-        accent: '#9A5D32',
-        border: 'rgba(36, 33, 29, 0.11)',
-        quoteBg: 'rgba(36, 33, 29, 0.04)',
-        tableDot: '#9A5D32',
+        background: '#F6F3EC',
+        ink: '#1C1917',
+        muted: '#57534E',
+        dim: '#68625A',
+        accent: '#8F542E',
+        border: 'rgba(28, 25, 23, 0.11)',
+        quoteBg: 'rgba(28, 25, 23, 0.04)',
+        tableDot: '#8F542E',
       };
 
-  // Archival paper / candlelit gradient backdrop
-  const grad = ctx.createLinearGradient(0, 0, 0, height);
-  grad.addColorStop(0, palette.bgTop);
-  grad.addColorStop(1, palette.bgBottom);
-  ctx.fillStyle = grad;
+  ctx.fillStyle = palette.background;
   ctx.fillRect(0, 0, width, height);
 
   // Subtle archival inset hairline frame
@@ -118,7 +114,7 @@ export async function renderQuoteCardDataUrl(payload: QuoteCardPayload): Promise
   // Top editorial eyebrow & Longtable horizontal motif
   const padX = 112;
   ctx.fillStyle = palette.accent;
-  ctx.font = '600 22px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  ctx.font = `600 22px ${sans}`;
   ctx.fillText('LONGTABLE · 长桌沙龙摘录', padX, 134);
 
   // Mini top-down table motif on top-right
@@ -159,11 +155,11 @@ export async function renderQuoteCardDataUrl(payload: QuoteCardPayload): Promise
     ctx.fillRect(padX, cursorY - 34, 5, 84);
 
     ctx.fillStyle = palette.accent;
-    ctx.font = '600 22px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.font = `600 22px ${sans}`;
     ctx.fillText(`回应 ${payload.replyTo.shortName}`, padX + 24, cursorY);
 
     ctx.fillStyle = palette.muted;
-    ctx.font = '400 24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.font = `400 24px ${sans}`;
     const refText = `「${payload.replyTo.excerpt}」`;
     ctx.fillText(
       refText.length > 34 ? `${refText.slice(0, 34)}…` : refText,
@@ -176,16 +172,16 @@ export async function renderQuoteCardDataUrl(payload: QuoteCardPayload): Promise
   // Large editorial opening quotation mark
   ctx.fillStyle = palette.accent;
   ctx.globalAlpha = 0.28;
-  ctx.font = '700 120px "Songti SC", Georgia, serif';
+  ctx.font = `700 120px ${display}`;
   ctx.fillText('“', padX - 12, cursorY + 42);
   ctx.globalAlpha = 1;
 
-  // Main quote prose in editorial serif
+  // Main quote prose
   const contentLen = payload.content.length;
   const fontSize = contentLen > 200 ? 34 : contentLen > 110 ? 40 : 46;
   const lineHeight = Math.round(fontSize * 1.68);
   ctx.fillStyle = palette.ink;
-  ctx.font = `500 ${fontSize}px "Songti SC", "STSong", "Noto Serif SC", Georgia, serif`;
+  ctx.font = `500 ${fontSize}px ${display}`;
 
   const maxLines = payload.userNote ? 10 : 12;
   const lines = wrapText(ctx, payload.content, width - padX * 2, maxLines);
@@ -203,7 +199,7 @@ export async function renderQuoteCardDataUrl(payload: QuoteCardPayload): Promise
   if (payload.userNote?.trim()) {
     const noteY = Math.min(textY + 36, height - 340);
     ctx.fillStyle = palette.muted;
-    ctx.font = '400 25px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.font = `400 25px ${sans}`;
     ctx.fillText(`桌上批注：${payload.userNote.trim().slice(0, 38)}`, padX, noteY);
   }
 
@@ -233,7 +229,7 @@ export async function renderQuoteCardDataUrl(payload: QuoteCardPayload): Promise
     ctx.fillStyle = palette.quoteBg;
     ctx.fillRect(avatarCx - avatarR, avatarCy - avatarR, avatarR * 2, avatarR * 2);
     ctx.fillStyle = palette.ink;
-    ctx.font = '600 36px "Songti SC", Georgia, serif';
+    ctx.font = `600 36px ${display}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(payload.monogram, avatarCx, avatarCy);
@@ -251,17 +247,17 @@ export async function renderQuoteCardDataUrl(payload: QuoteCardPayload): Promise
   // Speaker signature & room metadata
   const metaX = avatarCx + avatarR + 28;
   ctx.fillStyle = palette.ink;
-  ctx.font = '600 34px "Songti SC", "Noto Serif SC", Georgia, serif';
+  ctx.font = `600 34px ${display}`;
   ctx.fillText(payload.speakerName, metaX, avatarCy - 6);
 
   ctx.fillStyle = palette.muted;
-  ctx.font = '400 23px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  ctx.font = `400 23px ${sans}`;
   ctx.fillText(`${payload.school} · ${payload.roomName}`, metaX, avatarCy + 32);
 
   // Clear AI simulation disclosure badge on bottom-right
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.dim;
-  ctx.font = '500 21px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  ctx.font = `500 21px ${sans}`;
   ctx.fillText('长桌 · AI 模拟对话摘录', width - padX, avatarCy + 30);
   ctx.textAlign = 'start';
 

@@ -4,11 +4,12 @@ import { cn } from '../../lib/utils';
 
 export const Popover = RadixPopover.Root;
 export const PopoverTrigger = RadixPopover.Trigger;
+export const PopoverClose = RadixPopover.Close;
 
 export function PopoverContent({
   className,
   align = 'end',
-  sideOffset = 6,
+  sideOffset = 8,
   children,
 }: {
   className?: string;
@@ -22,7 +23,7 @@ export function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          'z-50 rounded-xl border border-[var(--border-strong)] bg-[var(--popover-bg)] p-1.5 text-[var(--ink)] shadow-[var(--shadow-float)] backdrop-blur-xl focus:outline-none',
+          'z-50 rounded-xl border border-[var(--border-strong)] bg-[var(--popover-bg)] p-2 text-[var(--ink)] shadow-[var(--shadow-float)] focus:outline-none',
           className,
         )}
       >

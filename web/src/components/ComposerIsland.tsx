@@ -1,5 +1,4 @@
-import { ArrowUp, Check, Lock, Square } from 'lucide-react';
-import { m } from 'motion/react';
+import { ArrowUp, Check, ChevronDown, Lock, Square } from 'lucide-react';
 import { type RefObject, useEffect, useMemo, useState } from 'react';
 import type { ChatMode, MasterProfile, ThinkingTier } from '../types';
 import { cn, DOMAIN_LABELS } from '../lib/utils';
@@ -62,7 +61,7 @@ export function ComposerIsland({
     const el = inputRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 148)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
   }, [value, inputRef]);
 
   const mentionMatches = useMemo(() => {
@@ -123,56 +122,9 @@ export function ComposerIsland({
   return (
     <section
       aria-label="发言输入区"
-      className="shrink-0 bg-[var(--composer-fade)] px-3 pt-2 pb-[calc(14px+env(safe-area-inset-bottom,0px))] sm:px-6"
+      className="shrink-0 bg-[var(--composer-fade)] px-4 pt-2 pb-[calc(16px+env(safe-area-inset-bottom,0px))] sm:px-6"
     >
       <div className="mx-auto max-w-[680px]">
-        {/* Collapsible Passcode Drawer */}
-        {requiresPasscode && passcodeOpen && (
-          <div
-            role="region"
-            aria-label="访问口令"
-            className="mb-2.5 flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--accent-border)] bg-[var(--surface)] px-3.5 py-2 shadow-[var(--shadow-card)]"
-          >
-            <label
-              htmlFor="passcodeQuickInput"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent)]"
-            >
-              <Lock className="h-3.5 w-3.5" />
-              <span>访问口令</span>
-            </label>
-            <input
-              ref={passcodeInputRef}
-              id="passcodeQuickInput"
-              type="password"
-              autoComplete="off"
-              value={passcode}
-              onChange={(e) => onChangePasscode(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  onTogglePasscodeOpen(false);
-                  inputRef.current?.focus();
-                }
-              }}
-              placeholder="输入访问口令（仅暂存当前页面内存）"
-              className="min-w-[150px] flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-2.5 py-1 text-xs text-[var(--ink)]"
-            />
-            <span className="text-[11px] text-[var(--ink-dim)]">
-              {passcodeFilled ? '已填写（仅存内存）' : '未填写'}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                onTogglePasscodeOpen(false);
-                inputRef.current?.focus();
-              }}
-              className="rounded-full bg-[var(--ink)] px-3 py-1 text-xs font-medium text-[var(--canvas)]"
-            >
-              完成
-            </button>
-          </div>
-        )}
-
         {/* Floating PromptInput Island */}
         <div className="relative">
           {/* @ 40-Figure Combobox Popover */}
@@ -180,7 +132,7 @@ export function ComposerIsland({
             <div
               role="listbox"
               aria-label="点名全库 40 位人物"
-              className="absolute right-0 bottom-[calc(100%+8px)] left-0 z-30 max-h-[264px] overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--popover-bg)] p-1.5 shadow-[var(--shadow-float)] backdrop-blur-xl"
+              className="absolute right-0 bottom-[calc(100%+8px)] left-0 z-30 max-h-[264px] overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--popover-bg)] p-2 shadow-[var(--shadow-float)]"
             >
               {mentionMatches.map((m, idx) => {
                 const isSeated = seatedMasters.some((s) => s.id === m.id);
@@ -196,18 +148,18 @@ export function ComposerIsland({
                       applyMention(m);
                     }}
                     className={cn(
-                      'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition-colors',
+                      'flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left transition-colors',
                       selected ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--surface-hover)]',
                     )}
                   >
                     <Avatar src={m.avatar} monogram={m.monogram} name={m.shortName} size="xs" eager decorative className="h-6 w-6" />
-                    <span className="text-[13.5px] font-medium text-[var(--ink)]">{m.shortName}</span>
+                    <span className="text-sm font-medium text-[var(--ink)]">{m.shortName}</span>
                     {isSeated && (
-                      <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                      <span className="text-xs font-medium text-[var(--accent)]">
                         在席
                       </span>
                     )}
-                    <span className="ml-auto truncate text-[11px] text-[var(--ink-dim)]">
+                    <span className="ml-auto truncate text-xs text-[var(--ink-dim)]">
                       {DOMAIN_LABELS[m.domain]} · {m.school}
                     </span>
                   </button>
@@ -221,8 +173,51 @@ export function ComposerIsland({
               e.preventDefault();
               onSubmit();
             }}
-            className="rounded-3xl border border-[var(--border-strong)] bg-[var(--surface)] px-4 pt-3 pb-2.5 shadow-[var(--shadow-float)] transition-shadow focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]"
+            className="glass-panel rounded-2xl p-4 outline outline-[var(--border)] focus-within:outline-[var(--accent)]"
           >
+            {/* Collapsible Passcode Drawer */}
+            {requiresPasscode && passcodeOpen && (
+              <div
+                role="region"
+                aria-label="访问口令"
+                className="mb-2 flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-2"
+              >
+                <label
+                  htmlFor="passcodeQuickInput"
+                  className="inline-flex items-center gap-2 text-xs font-medium text-[var(--accent)]"
+                >
+                  <Lock className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+                  <span>访问口令</span>
+                </label>
+                <input
+                  ref={passcodeInputRef}
+                  id="passcodeQuickInput"
+                  type="password"
+                  autoComplete="off"
+                  value={passcode}
+                  onChange={(e) => onChangePasscode(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      onTogglePasscodeOpen(false);
+                      inputRef.current?.focus();
+                    }
+                  }}
+                  placeholder="仅暂存于当前页面"
+                  className="min-w-[144px] flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-2 py-1 text-xs text-[var(--ink)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onTogglePasscodeOpen(false);
+                    inputRef.current?.focus();
+                  }}
+                  className="rounded-md px-2 py-1 text-xs font-medium hover:bg-[var(--surface-hover)]"
+                >
+                  完成
+                </button>
+              </div>
+            )}
             <textarea
               ref={inputRef}
               id="messageInput"
@@ -263,87 +258,60 @@ export function ComposerIsland({
                   onSubmit();
                 }
               }}
-              placeholder="把你的问题摆上桌…（输入 @ 可点名全库 40 位人物，Enter 发送）"
-              className="block max-h-[148px] min-h-[28px] w-full resize-none border-0 bg-transparent text-[15.5px] leading-[1.55] text-[var(--ink)] placeholder:text-[var(--ink-dim)] focus:outline-none"
+              placeholder="把你的问题摆上桌… 输入 @ 点名"
+              className="block max-h-[144px] min-h-8 w-full resize-none border-0 bg-transparent text-base leading-6 text-[var(--ink)] placeholder:text-[var(--ink-dim)] focus:outline-none"
             />
 
-            {/* Bottom Control Strip inside the Island */}
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2">
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Thinking Tier Segmented Pill (Motion Primitives Animated Background) */}
-                <div
-                  role="group"
-                  aria-label="思考深度档位"
-                  className="relative inline-flex rounded-full border border-[var(--border)] bg-[var(--surface-muted)] p-0.5"
+            <div className="mt-2 flex items-center gap-2 border-t border-[var(--border)] pt-2">
+              <label className="relative flex h-8 items-center rounded-md text-xs text-[var(--ink-muted)] hover:bg-[var(--surface-hover)]">
+                <span className="sr-only">思考深度档位</span>
+                <select
+                  value={thinkingTier}
+                  onChange={(event) => onChangeThinkingTier(event.target.value as ThinkingTier)}
+                  className="h-full appearance-none rounded-md bg-transparent pr-6 pl-1"
                 >
-                  {THINKING_OPTIONS.map((opt) => {
-                    const active = thinkingTier === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        aria-pressed={active}
-                        title={opt.tip}
-                        onClick={() => onChangeThinkingTier(opt.id)}
-                        className={cn(
-                          'relative z-10 rounded-full px-2.5 py-0.5 text-[11.5px] transition-colors',
-                          active ? 'font-medium text-[var(--ink)]' : 'text-[var(--ink-muted)] hover:text-[var(--ink)]',
-                        )}
-                      >
-                        {active && (
-                          <m.span
-                            layoutId="composer-thinking-pill"
-                            transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                            className="absolute inset-0 -z-10 rounded-full bg-[var(--surface)] shadow-[var(--shadow-card)]"
-                          />
-                        )}
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                  {THINKING_OPTIONS.map((option) => (
+                    <option key={option.id} value={option.id} title={option.tip}>{option.label}</option>
+                  ))}
+                </select>
+                <ChevronDown className="h-4 w-4 pointer-events-none absolute right-1" strokeWidth={1.6} absoluteStrokeWidth />
+              </label>
 
-                {/* Roundtable / Parallel compact toggle */}
+              <button
+                type="button"
+                onClick={() => onChangeMode(mode === 'roundtable' ? 'parallel' : 'roundtable')}
+                title={mode === 'roundtable' ? '当前：实时交锋（1 主答 + 1 接招），点击切全员齐答' : '当前：全员齐答，点击切实时交锋'}
+                className="h-8 shrink-0 whitespace-nowrap rounded-md px-1 text-xs text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]"
+              >
+                {mode === 'roundtable' ? '实时交锋' : '全员齐答'}
+              </button>
+
+              {requiresPasscode && (
                 <button
                   type="button"
-                  onClick={() => onChangeMode(mode === 'roundtable' ? 'parallel' : 'roundtable')}
-                  title={mode === 'roundtable' ? '当前：实时交锋（1 主答 + 1 接招），点击切全员齐答' : '当前：全员齐答，点击切实时交锋'}
-                  className="rounded-full border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-0.5 text-[11.5px] text-[var(--ink-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
+                  aria-expanded={passcodeOpen}
+                  aria-controls={passcodeOpen ? 'passcodeQuickInput' : undefined}
+                  aria-label={passcodeFilled ? '口令已填写' : '输入口令'}
+                  title={passcodeFilled ? '口令已填写' : '输入口令'}
+                  onClick={() => onTogglePasscodeOpen(!passcodeOpen)}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]"
                 >
-                  {mode === 'roundtable' ? '实时交锋' : '全员齐答'}
+                  {passcodeFilled
+                    ? <Check className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+                    : <Lock className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />}
                 </button>
+              )}
 
-                {/* Collapsible Passcode Pill */}
-                {requiresPasscode && (
-                  <button
-                    type="button"
-                    id="passcodePillBtn"
-                    aria-expanded={passcodeOpen}
-                    onClick={() => onTogglePasscodeOpen(!passcodeOpen)}
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors',
-                      passcodeFilled
-                        ? 'border-[var(--live)]/35 bg-[var(--live-soft)] text-[var(--live)]'
-                        : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-muted)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]',
-                    )}
-                  >
-                    {passcodeFilled ? <Check className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-                    <span>{passcodeFilled ? '口令已填' : '输入口令'}</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Send / Stop Controls */}
-              <div className="ml-auto flex items-center gap-1.5">
+              <div className="ml-auto flex shrink-0 items-center gap-2">
                 {isStreaming && (
                   <button
                     type="button"
                     onClick={onStop}
                     aria-label="停止生成"
-                    className="inline-flex items-center gap-1 rounded-full border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 py-1 text-xs font-medium text-[var(--danger)]"
+                    title="停止生成"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--danger)] hover:bg-[var(--danger-bg)]"
                   >
-                    <Square className="h-3 w-3 fill-current" />
-                    <span>停止</span>
+                    <Square className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
                   </button>
                 )}
                 <button
@@ -352,9 +320,9 @@ export function ComposerIsland({
                   disabled={!value.trim()}
                   aria-label="发送消息"
                   title="发送消息 (Enter)"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--ink)] text-[var(--canvas)] transition-transform hover:scale-105 active:scale-95 disabled:opacity-35 disabled:hover:scale-100"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--ink)] text-[var(--canvas)] disabled:opacity-40"
                 >
-                  <ArrowUp className="h-4 w-4" strokeWidth={2.2} />
+                  <ArrowUp className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
                 </button>
               </div>
             </div>

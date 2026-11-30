@@ -31,31 +31,31 @@ export function PinnedBar({
   const visiblePins = expanded ? pinnedQuotes : pinnedQuotes.slice(0, 1);
 
   return (
-    <div className="shrink-0 border-b border-[var(--border)] bg-[var(--surface)]/80 backdrop-blur-md">
-      <div className="mx-auto max-w-[740px] px-4 py-2 sm:px-6">
+    <div className="shrink-0 border-b border-[var(--border)]">
+      <div className="mx-auto max-w-[728px] px-4 py-2 sm:px-6">
         <div className="flex items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--accent)]">
-            <Bookmark className="h-3.5 w-3.5 fill-current" strokeWidth={1.7} />
-            <span>留在桌上（{pinnedQuotes.length}）</span>
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
+            <Bookmark className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+            <span>留桌 {pinnedQuotes.length}</span>
           </div>
           {pinnedQuotes.length > 1 && (
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
-              className="text-[11.5px] text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
+              className="text-xs text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
             >
               {expanded ? '收起' : `展开全部 ${pinnedQuotes.length} 条`}
             </button>
           )}
         </div>
 
-        <div className="mt-1.5 flex flex-col gap-1.5">
+        <div className="mt-2 flex flex-col">
           {visiblePins.map((pin) => {
             const isEditing = editingId === pin.id;
             return (
               <div
                 key={pin.id}
-                className="flex flex-col gap-1 rounded-xl border border-[var(--border)] bg-[var(--canvas)]/75 px-3 py-2 text-xs"
+                className="flex flex-col gap-2 border-t border-[var(--border)] py-2 text-xs"
               >
                 <div className="flex items-start justify-between gap-2">
                   <button
@@ -63,7 +63,7 @@ export function PinnedBar({
                     onClick={() => onJumpToTurn(pin.turnId)}
                     className="min-w-0 flex-1 text-left transition-colors hover:text-[var(--accent)]"
                   >
-                    <span className="font-editorial font-semibold text-[var(--ink)]">
+                    <span className="font-editorial font-medium text-[var(--ink)]">
                       {pin.speakerName}
                     </span>
                     <span className="mx-1 text-[var(--ink-dim)]">·</span>
@@ -73,9 +73,9 @@ export function PinnedBar({
                     <button
                       type="button"
                       onClick={() => onContinueQuote(pin)}
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-contrast)]"
+                      className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-xs text-[var(--ink-dim)] hover:text-[var(--ink)]"
                     >
-                      <CornerDownRight className="h-3 w-3" />
+                      <CornerDownRight className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
                       <span>续聊这点</span>
                     </button>
                     <button
@@ -88,7 +88,7 @@ export function PinnedBar({
                       }}
                       className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--ink-dim)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]"
                     >
-                      <Pencil className="h-3 w-3" />
+                      <Pencil className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
                     </button>
                     <button
                       type="button"
@@ -97,14 +97,14 @@ export function PinnedBar({
                       onClick={() => onRemovePin(pin.id)}
                       className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--ink-dim)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger)]"
                     >
-                      <X className="h-3 w-3" />
+                      <X className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
                     </button>
                   </div>
                 </div>
 
                 {isEditing ? (
                   <form
-                    className="mt-1 flex items-center gap-1.5"
+                    className="flex items-center gap-2"
                     onSubmit={(e) => {
                       e.preventDefault();
                       onUpdateNote(pin.id, draftNote.trim());
@@ -118,24 +118,24 @@ export function PinnedBar({
                       maxLength={120}
                       placeholder="写一行你想继续追问的话…"
                       autoFocus
-                      className="min-w-0 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--ink)]"
+                      className="min-w-0 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-xs text-[var(--ink)]"
                     />
                     <button
                       type="submit"
-                      className="rounded-lg bg-[var(--accent)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-contrast)]"
+                      className="rounded-lg bg-[var(--accent)] px-2 py-1 text-xs font-medium text-[var(--accent-contrast)]"
                     >
                       保存
                     </button>
                     <button
                       type="button"
                       onClick={() => setEditingId(null)}
-                      className="rounded-lg px-2 py-1 text-[11px] text-[var(--ink-muted)] hover:bg-[var(--surface-hover)]"
+                      className="rounded-lg px-2 py-1 text-xs text-[var(--ink-muted)] hover:bg-[var(--surface-hover)]"
                     >
                       取消
                     </button>
                   </form>
                 ) : pin.note ? (
-                  <p className="m-0 pl-0.5 text-[11.5px] text-[var(--ink-dim)]">
+                  <p className="m-0 text-xs text-[var(--ink-dim)]">
                     批注：{pin.note}
                   </p>
                 ) : null}
