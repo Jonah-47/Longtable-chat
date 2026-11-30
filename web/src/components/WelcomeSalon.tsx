@@ -1,7 +1,10 @@
 import { ArrowRight, Sparkles } from 'lucide-react';
 import { m } from 'motion/react';
-import type { MasterProfile, RoomProfile, SalonProfile } from '../types';
+import { useRef } from 'react';
+import type { MasterId, MasterProfile, RoomId, RoomProfile, SalonProfile } from '../types';
+import { computeSeatedFlipIds } from '../lib/seatFlip';
 import { cn } from '../lib/utils';
+import { SeatCard } from './SeatCard';
 import { Avatar } from './ui/Avatar';
 
 interface WelcomeSalonProps {
@@ -36,38 +39,92 @@ export function WelcomeSalon({
   const featuredSalon = roomSalons.find((s) => s.featured) ?? roomSalons[0];
   const secondarySalons = roomSalons.filter((s) => s.id !== featuredSalon?.id);
 
+  // Track which seated masters should play the 3D flip animation:
+  // - Entering or switching rooms deals & flips the whole seated lineup in staggered order
+  // - Updating roster/preset inside the same room flips ONLY newly added seats
+  // - Unrelated re-renders (typing, theme toggle, cancel modal) keep existing cards calm
+  const dealTrackerRef = useRef<{
+    roomId: RoomId | null;
+    masterIds: MasterId[];
+    wave: number;
+    stamps: Map<MasterId, number>;
+    flipOrder: Map<MasterId, number>;
+  }>({
+    roomId: null,
+    masterIds: [],
+    wave: 0,
+    stamps: new Map(),
+    flipOrder: new Map(),
+  });
+
+  const seatedIds = seatedMasters.map((item) => item.id);
+  const tracker = dealTrackerRef.current;
+  const rosterChanged =
+    tracker.roomId !== room.id ||
+    tracker.masterIds.length !== seatedIds.length ||
+    tracker.masterIds.some((id, idx) => id !== seatedIds[idx]);
+
+  if (rosterChanged) {
+    const flipIds = computeSeatedFlipIds({
+      prevRoomId: tracker.roomId,
+      nextRoomId: room.id,
+      prevMasterIds: tracker.masterIds,
+      nextMasterIds: seatedIds,
+    });
+    const nextWave = tracker.wave + 1;
+    const nextStamps = new Map<MasterId, number>();
+    const nextFlipOrder = new Map<MasterId, number>();
+
+    flipIds.forEach((id, idx) => {
+      nextFlipOrder.set(id, idx);
+    });
+    for (const id of seatedIds) {
+      if (nextFlipOrder.has(id)) {
+        nextStamps.set(id, nextWave);
+      } else {
+        nextStamps.set(id, tracker.stamps.get(id) ?? nextWave);
+      }
+    }
+
+    dealTrackerRef.current = {
+      roomId: room.id,
+      masterIds: seatedIds,
+      wave: nextWave,
+      stamps: nextStamps,
+      flipOrder: nextFlipOrder,
+    };
+  }
+
+  const activeTracker = dealTrackerRef.current;
+
   return (
     <m.section
       key={room.id}
-      initial={{ opacity: 0, y: 4, filter: 'blur(1.5px)' }}
-      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-      transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-      className="mx-auto max-w-[660px] pt-5 pb-10 sm:pt-10"
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+      className="mx-auto max-w-[660px] pt-5 pb-10 sm:pt-9"
     >
-      {/* Un-overlapped 80px Retina Portrait Gallery */}
-      <div className="mb-7 flex flex-wrap items-start justify-center gap-4 sm:gap-6">
-        {seatedMasters.map((master) => (
-          <button
-            key={master.id}
-            type="button"
-            onClick={() => onInspectMaster(master)}
-            title={`查看 ${master.name} 简介与代表作`}
-            className="group flex flex-col items-center gap-2 rounded-2xl p-1 transition-transform hover:-translate-y-0.5"
-          >
-            <Avatar
-              src={master.avatar}
-              monogram={master.monogram}
-              name={master.shortName}
-              size="hero"
-              eager
-              decorative
-              className="transition-shadow group-hover:ring-2 group-hover:ring-[var(--accent)]/40"
+      {/* Archival 3D Collector Seat Cards (Hearthstone-inspired float → flip → settle) */}
+      <div
+        className="mb-7 flex flex-wrap items-start justify-center gap-3 sm:gap-4"
+        aria-label="本桌入席人物卡牌"
+      >
+        {seatedMasters.map((master) => {
+          const flipIndex = activeTracker.flipOrder.get(master.id);
+          const shouldFlip = flipIndex !== undefined;
+          const stamp = activeTracker.stamps.get(master.id) ?? activeTracker.wave;
+          return (
+            <SeatCard
+              key={master.id}
+              master={master}
+              shouldFlip={shouldFlip}
+              staggerIndex={flipIndex ?? 0}
+              dealKey={`${room.id}:${master.id}:${stamp}`}
+              onInspect={onInspectMaster}
             />
-            <span className="font-editorial text-[13px] font-medium text-[var(--ink-muted)] transition-colors group-hover:text-[var(--ink)]">
-              {master.shortName}
-            </span>
-          </button>
-        ))}
+          );
+        })}
       </div>
 
       {/* Editorial Display Title */}

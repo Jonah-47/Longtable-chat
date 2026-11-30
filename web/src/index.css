@@ -43,6 +43,11 @@
   --shadow-card: 0 1px 3px rgba(36, 33, 29, 0.06), 0 0 0 0.5px rgba(36, 33, 29, 0.06);
   --shadow-float: 0 14px 36px -12px rgba(36, 33, 29, 0.14), 0 2px 6px rgba(36, 33, 29, 0.05);
   --portrait-ring: 0 0 0 1px rgba(36, 33, 29, 0.12), 0 10px 26px -10px rgba(36, 33, 29, 0.22);
+  --seat-card-back: linear-gradient(155deg, #f3ecde 0%, #e7dcc7 58%, #dfd0b6 100%);
+  --seat-card-back-frame: rgba(154, 93, 50, 0.34);
+  --seat-card-sheen: linear-gradient(112deg, transparent 22%, rgba(255, 248, 232, 0.72) 48%, rgba(154, 93, 50, 0.22) 56%, transparent 78%);
+  --seat-card-shadow: 0 8px 22px -12px rgba(36, 33, 29, 0.28), 0 1px 3px rgba(36, 33, 29, 0.08);
+  --seat-card-halo: 0 0 0 2px rgba(154, 93, 50, 0.36), 0 10px 26px -8px rgba(154, 93, 50, 0.26);
   --font-serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
   color-scheme: light;
@@ -85,6 +90,11 @@
   --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(235, 223, 204, 0.08);
   --shadow-float: 0 18px 44px -12px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(235, 223, 204, 0.1);
   --portrait-ring: 0 0 0 1.5px rgba(207, 169, 108, 0.36), 0 14px 32px -10px rgba(0, 0, 0, 0.7);
+  --seat-card-back: linear-gradient(155deg, #251f18 0%, #191511 58%, #13100d 100%);
+  --seat-card-back-frame: rgba(207, 169, 108, 0.44);
+  --seat-card-sheen: linear-gradient(112deg, transparent 20%, rgba(244, 217, 164, 0.56) 49%, rgba(207, 169, 108, 0.28) 57%, transparent 78%);
+  --seat-card-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.72), 0 0 0 0.5px rgba(207, 169, 108, 0.2);
+  --seat-card-halo: 0 0 0 2px rgba(207, 169, 108, 0.52), 0 12px 30px -8px rgba(207, 169, 108, 0.34);
   color-scheme: dark;
 }
 
@@ -197,6 +207,28 @@
 
 .turn-flash {
   animation: turnHighlightFlash 750ms ease-out;
+}
+
+/* 3D Seat Card flip perspective & WebKit-safe backface hiding */
+.seat-card-scene {
+  perspective: 960px;
+  -webkit-perspective: 960px;
+}
+
+.seat-card-3d {
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  will-change: transform, opacity;
+}
+
+.seat-card-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.seat-card-back {
+  transform: rotateY(180deg);
+  background: var(--seat-card-back);
 }
 
 @media (prefers-reduced-transparency: reduce) {

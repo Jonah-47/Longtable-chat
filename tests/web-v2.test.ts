@@ -29,6 +29,7 @@ import {
   detectClientCrisis,
   resolveEffectiveSafetyState,
 } from '../web/src/lib/safety.js';
+import { computeSeatedFlipIds } from '../web/src/lib/seatFlip.js';
 import { applyDocumentTheme } from '../web/src/lib/utils.js';
 import type { ChatSession } from '../web/src/types.js';
 
@@ -400,4 +401,50 @@ test('V2 backend serves curated salons, tiered Gemini thinking levels, targeted 
   assert.equal(targetedDone.length, 1);
   assert.equal(targetedDone[0]?.type === 'speaker_done' && targetedDone[0].turn.masterId, 'nietzsche');
   assert.equal(targetedDone[0]?.type === 'speaker_done' && targetedDone[0].turn.replyTo?.turnId, 't_camus_1');
+});
+
+test('SeatCard 3D flip trigger deals all seats on room entry, flips only new seats on roster update, and stays calm on same-roster re-renders', () => {
+  // Initial room entry flips all seated masters
+  assert.deepEqual(
+    computeSeatedFlipIds({
+      prevRoomId: null,
+      nextRoomId: 'psychology',
+      prevMasterIds: [],
+      nextMasterIds: ['freud', 'jung', 'adler'],
+    }),
+    ['freud', 'jung', 'adler'],
+  );
+
+  // Switching to a different room deals the new room's lineup
+  assert.deepEqual(
+    computeSeatedFlipIds({
+      prevRoomId: 'psychology',
+      nextRoomId: 'philosophy',
+      prevMasterIds: ['freud', 'jung', 'adler'],
+      nextMasterIds: ['nietzsche', 'sartre', 'camus'],
+    }),
+    ['nietzsche', 'sartre', 'camus'],
+  );
+
+  // Adding/swapping inside the same room flips ONLY the newly added masters
+  assert.deepEqual(
+    computeSeatedFlipIds({
+      prevRoomId: 'philosophy',
+      nextRoomId: 'philosophy',
+      prevMasterIds: ['nietzsche', 'sartre', 'camus'],
+      nextMasterIds: ['nietzsche', 'camus', 'kant'],
+    }),
+    ['kant'],
+  );
+
+  // Unrelated re-render with identical room & roster flips zero cards
+  assert.deepEqual(
+    computeSeatedFlipIds({
+      prevRoomId: 'philosophy',
+      nextRoomId: 'philosophy',
+      prevMasterIds: ['nietzsche', 'camus', 'kant'],
+      nextMasterIds: ['nietzsche', 'camus', 'kant'],
+    }),
+    [],
+  );
 });

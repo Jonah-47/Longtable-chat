@@ -43,7 +43,13 @@ export function TableRail({
           {seatedMasters.map((master) => {
             const isSpeaking = master.id === activeSpeakerId;
             return (
-              <div key={master.id} className="relative flex shrink-0 items-center">
+              <m.div
+                key={master.id}
+                initial={{ opacity: 0, scale: 0.92, y: -3 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="relative flex shrink-0 items-center"
+              >
                 <button
                   type="button"
                   onClick={() => onMentionMaster(master)}
@@ -82,7 +88,7 @@ export function TableRail({
                     />
                   )}
                 </button>
-              </div>
+              </m.div>
             );
           })}
 
