@@ -1,11 +1,14 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { m, useReducedMotion } from 'motion/react';
-import { useLayoutEffect, useRef, useState } from 'react';
-import { cardFlipEase, useCollectorTilt } from '../lib/collectorCard';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCollectorTilt } from '../lib/collectorCard';
 import type { MasterProfile } from '../types';
 import { CollectorAstrolabe, CollectorCardFront } from './CollectorCardArtwork';
 import { Avatar } from './ui/Avatar';
+
+const FRONT_HOLD_MS = 700;
+const PROFILE_FLIP_EASE = [0.42, 0, 0.22, 1] as const;
 
 interface ProfileModalProps {
   master: MasterProfile;
@@ -18,13 +21,35 @@ interface ProfileModalProps {
 
 export function ProfileModal({ master, number, total, onClose, onRestoreFocus, onAskQuestion }: ProfileModalProps) {
   const reducedMotion = useReducedMotion();
-  const [showArchive, setShowArchive] = useState(true);
-  const flipping = useRef(!reducedMotion);
+  const [showArchive, setShowArchive] = useState(Boolean(reducedMotion));
+  const flipping = useRef(false);
+  const autoFlipTimer = useRef<number | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const frontButton = useRef<HTMLButtonElement>(null);
   const archiveButton = useRef<HTMLButtonElement>(null);
   const focusAfterFlip = useRef(false);
   const tilt = useCollectorTilt();
+
+  // Hold briefly on the full-art SAR front face (with a holo sweep) before unhurriedly flipping to the archive back.
+  useEffect(() => {
+    if (reducedMotion) {
+      setShowArchive(true);
+      return;
+    }
+    autoFlipTimer.current = window.setTimeout(() => {
+      autoFlipTimer.current = null;
+      flipping.current = true;
+      tilt.reset();
+      setShowArchive(true);
+    }, FRONT_HOLD_MS);
+
+    return () => {
+      if (autoFlipTimer.current !== null) {
+        window.clearTimeout(autoFlipTimer.current);
+        autoFlipTimer.current = null;
+      }
+    };
+  }, [reducedMotion]);
 
   useLayoutEffect(() => {
     if (!focusAfterFlip.current) return;
@@ -33,11 +58,15 @@ export function ProfileModal({ master, number, total, onClose, onRestoreFocus, o
   }, [showArchive]);
 
   const flip = () => {
+    if (autoFlipTimer.current !== null) {
+      window.clearTimeout(autoFlipTimer.current);
+      autoFlipTimer.current = null;
+    }
     closeButton.current?.focus();
     focusAfterFlip.current = true;
     flipping.current = !reducedMotion;
     tilt.reset();
-    setShowArchive(!showArchive);
+    setShowArchive((prev) => !prev);
   };
 
   let safeCreditUrl: string | null = null;
@@ -69,27 +98,38 @@ export function ProfileModal({ master, number, total, onClose, onRestoreFocus, o
             <X className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
           </Dialog.Close>
 
-          <div
-            className="seat-card-scene h-full w-full"
-            onPointerMove={(event) => { if (!showArchive && !flipping.current) tilt.follow(event); }}
-            onPointerLeave={tilt.reset}
+          <m.div
+            initial={reducedMotion ? false : { scale: 0.94, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ duration: reducedMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="h-full w-full"
           >
-            <m.div className="seat-card-3d collector-tilt h-full w-full" style={tilt.style}>
-              <m.div
-                initial={reducedMotion ? false : { rotateY: 0 }}
-                animate={{ rotateY: showArchive ? 180 : 0 }}
-                transition={{ duration: reducedMotion ? 0 : 0.62, ease: cardFlipEase }}
-                onAnimationComplete={() => { flipping.current = false; }}
-                className="seat-card-3d relative h-full w-full"
-              >
-                <div className="seat-card-face" inert={showArchive} aria-hidden={showArchive}>
-                  <div className="collector-surface">
-                    <CollectorCardFront master={master} number={number} reflection={tilt.reflection} />
-                    <button ref={frontButton} type="button" onClick={flip} className="collector-flip collector-front-action">
-                      翻看档案 ↺
-                    </button>
+            <div
+              className="seat-card-scene h-full w-full"
+              onPointerMove={(event) => { if (!showArchive && !flipping.current) tilt.follow(event); }}
+              onPointerLeave={tilt.reset}
+            >
+              <m.div className="seat-card-3d collector-tilt h-full w-full" style={tilt.style}>
+                <m.div
+                  initial={false}
+                  animate={{ rotateY: showArchive ? 180 : 0 }}
+                  transition={{ duration: reducedMotion ? 0 : 0.86, ease: PROFILE_FLIP_EASE }}
+                  onAnimationComplete={() => { flipping.current = false; }}
+                  className="seat-card-3d relative h-full w-full"
+                >
+                  <div className="seat-card-face" inert={showArchive} aria-hidden={showArchive}>
+                    <div className="collector-surface">
+                      <CollectorCardFront
+                        master={master}
+                        number={number}
+                        reflection={tilt.reflection}
+                        sweepDelay={reducedMotion ? undefined : 0.12}
+                      />
+                      <button ref={frontButton} type="button" onClick={flip} className="collector-flip collector-front-action">
+                        翻看档案 ↺
+                      </button>
+                    </div>
                   </div>
-                </div>
 
                 <div className="seat-card-face seat-card-back" inert={!showArchive} aria-hidden={!showArchive}>
                   <div className="collector-surface collector-archive collector-bio">
@@ -167,6 +207,7 @@ export function ProfileModal({ master, number, total, onClose, onRestoreFocus, o
               </m.div>
             </m.div>
           </div>
+          </m.div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
