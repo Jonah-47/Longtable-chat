@@ -1,14 +1,44 @@
+import * as Dialog from '@radix-ui/react-dialog';
+import { X } from 'lucide-react';
+import { m, useReducedMotion } from 'motion/react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { cardFlipEase, useCollectorTilt } from '../lib/collectorCard';
 import type { MasterProfile } from '../types';
+import { CollectorAstrolabe, CollectorCardFront } from './CollectorCardArtwork';
 import { Avatar } from './ui/Avatar';
-import { ModalSheet } from './ui/ModalSheet';
 
 interface ProfileModalProps {
-  master: MasterProfile | null;
+  master: MasterProfile;
+  number?: string;
+  total: number;
   onClose: () => void;
+  onRestoreFocus: () => void;
+  onAskQuestion: (master: MasterProfile, question: string) => void;
 }
 
-export function ProfileModal({ master, onClose }: ProfileModalProps) {
-  if (!master) return null;
+export function ProfileModal({ master, number, total, onClose, onRestoreFocus, onAskQuestion }: ProfileModalProps) {
+  const reducedMotion = useReducedMotion();
+  const [showArchive, setShowArchive] = useState(true);
+  const flipping = useRef(!reducedMotion);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const frontButton = useRef<HTMLButtonElement>(null);
+  const archiveButton = useRef<HTMLButtonElement>(null);
+  const focusAfterFlip = useRef(false);
+  const tilt = useCollectorTilt();
+
+  useLayoutEffect(() => {
+    if (!focusAfterFlip.current) return;
+    focusAfterFlip.current = false;
+    (showArchive ? archiveButton : frontButton).current?.focus();
+  }, [showArchive]);
+
+  const flip = () => {
+    closeButton.current?.focus();
+    focusAfterFlip.current = true;
+    flipping.current = !reducedMotion;
+    tilt.reset();
+    setShowArchive(!showArchive);
+  };
 
   let safeCreditUrl: string | null = null;
   if (master.avatarCredit?.sourceUrl) {
@@ -21,94 +51,124 @@ export function ProfileModal({ master, onClose }: ProfileModalProps) {
   }
 
   return (
-    <ModalSheet
-      open={Boolean(master)}
-      onOpenChange={(open) => !open && onClose()}
-      title={master.name}
-      description={`${master.englishName} (${master.years}) · ${master.school}`}
-      headerExtra={
-        <Avatar
-          src={master.avatar}
-          monogram={master.monogram}
-          name={master.shortName}
-          size="lg"
-          eager
-        />
-      }
-    >
-      <div className="space-y-4 p-4">
-        {master.livingAuthor && (
-          <div className="inline-block rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-1 text-xs text-[var(--accent)]">
-            在世作家 · 基于公开作品风格的 AI 模拟对话（非本人发言）
-          </div>
-        )}
+    <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[60] bg-[rgba(9,10,12,0.7)]" />
+        <Dialog.Content
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            onRestoreFocus();
+          }}
+          className="collector-profile fixed top-1/2 left-1/2 z-[61] h-[min(520px,84dvh)] w-[min(344px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 outline-none sm:h-[min(504px,84dvh)]"
+        >
+          <Dialog.Title className="sr-only">{master.name}</Dialog.Title>
+          <Dialog.Description className="sr-only">
+            {master.englishName} · {master.years} · {master.school}。使用底部按钮翻看卡片正反面。
+          </Dialog.Description>
+          <Dialog.Close ref={closeButton} aria-label="关闭简介" className="collector-close">
+            <X className="h-4 w-4" strokeWidth={1.6} absoluteStrokeWidth />
+          </Dialog.Close>
 
-        <p className="m-0 text-base leading-[1.75] text-[var(--ink)]">{master.tagline}</p>
-
-        {master.notableWorks.length > 0 && (
-          <div className="space-y-2">
-            <div className="text-xs font-medium text-[var(--ink-dim)]">代表作品</div>
-            <div className="flex flex-wrap gap-2">
-              {master.notableWorks.map((w) => (
-                <span
-                  key={w}
-                  className="rounded-full border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-xs text-[var(--ink)]"
-                >
-                  {w}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="space-y-2">
-          <div className="text-xs font-medium text-[var(--ink-dim)]">核心视角</div>
-          <div className="flex flex-wrap gap-2">
-            {master.coreConcepts.map((c) => (
-              <span
-                key={c}
-                className="rounded-full border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-xs text-[var(--ink)]"
+          <div
+            className="seat-card-scene h-full w-full"
+            onPointerMove={(event) => { if (!showArchive && !flipping.current) tilt.follow(event); }}
+            onPointerLeave={tilt.reset}
+          >
+            <m.div className="seat-card-3d collector-tilt h-full w-full" style={tilt.style}>
+              <m.div
+                initial={reducedMotion ? false : { rotateY: 0 }}
+                animate={{ rotateY: showArchive ? 180 : 0 }}
+                transition={{ duration: reducedMotion ? 0 : 0.62, ease: cardFlipEase }}
+                onAnimationComplete={() => { flipping.current = false; }}
+                className="seat-card-3d relative h-full w-full"
               >
-                {c}
-              </span>
-            ))}
+                <div className="seat-card-face" inert={showArchive} aria-hidden={showArchive}>
+                  <div className="collector-surface">
+                    <CollectorCardFront master={master} number={number} reflection={tilt.reflection} />
+                    <button ref={frontButton} type="button" onClick={flip} className="collector-flip collector-front-action">
+                      翻看档案 ↺
+                    </button>
+                  </div>
+                </div>
+
+                <div className="seat-card-face seat-card-back" inert={!showArchive} aria-hidden={!showArchive}>
+                  <div className="collector-surface collector-archive collector-bio">
+                    <CollectorAstrolabe />
+                    <header className="collector-bio-header">
+                      <Avatar src={master.avatar} monogram={master.monogram} decorative eager className="h-12 w-12 rounded-[10px] border-[#bfa978]" />
+                      <div className="min-w-0 flex-1">
+                        <h2 className="font-editorial text-lg leading-tight font-semibold">{master.name}</h2>
+                        <p className="mt-1 text-xs leading-snug text-[#b9c9ce]">{master.years} · {master.school}</p>
+                      </div>
+                      {number && <span className="collector-number">№ {number}/{total}</span>}
+                    </header>
+
+                    <div className="collector-bio-scroll" tabIndex={0} role="region" aria-label="人物档案正文">
+                      {master.livingAuthor && (
+                        <p className="rounded-lg border border-[#719d97]/45 px-2 py-1 text-xs text-[#b9ddd7]">
+                          在世作家 · 基于公开作品风格的 AI 模拟对话（非本人发言）
+                        </p>
+                      )}
+                      <p className="font-editorial text-sm leading-relaxed">{master.tagline}</p>
+                      <div className="grid grid-cols-2 gap-3 border-y border-[#dcbd85]/20 py-2">
+                        {master.notableWorks.length > 0 && (
+                          <section>
+                            <h3>代表作品</h3>
+                            <ul>{master.notableWorks.map((work) => <li key={work}>{work}</li>)}</ul>
+                          </section>
+                        )}
+                        <section>
+                          <h3>核心视角</h3>
+                          <ul>{master.coreConcepts.map((concept) => <li key={concept}>{concept}</li>)}</ul>
+                        </section>
+                      </div>
+                      {master.signatureQuestions.length > 0 && (
+                        <section>
+                          <h3>常会追问</h3>
+                          <ul className="space-y-2">
+                            {master.signatureQuestions.map((question) => (
+                              <li key={question}>
+                                <button type="button" className="collector-question" onClick={() => onAskQuestion(master, question)}>
+                                  {question}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </section>
+                      )}
+                      <p className="text-xs leading-relaxed text-[#b9c9ce]">
+                        {master.avatarCredit ? (
+                          <>
+                            照片来源：{master.avatarCredit.author}（{master.avatarCredit.year}）·{' '}
+                            {master.avatarCredit.license} · {master.avatarCredit.modifications}
+                            {safeCreditUrl && (
+                              <>
+                                {' · '}
+                                <a href={safeCreditUrl} target="_blank" rel="noopener noreferrer" className="text-[#e5cb98] underline underline-offset-2">
+                                  查看原始页面
+                                </a>
+                              </>
+                            )}
+                          </>
+                        ) : (
+                          '头像说明：暂无可核验的自由许可历史照片，当前使用极简字标头像。'
+                        )}
+                      </p>
+                    </div>
+
+                    <footer className="collector-bio-footer">
+                      <span>ARCHIVE · SAR EDITION</span>
+                      <button ref={archiveButton} type="button" className="collector-flip" onClick={flip}>
+                        翻回正面 ↺
+                      </button>
+                    </footer>
+                  </div>
+                </div>
+              </m.div>
+            </m.div>
           </div>
-        </div>
-
-        <div className="space-y-2">
-          <div className="text-xs font-medium text-[var(--ink-dim)]">常会追问</div>
-          <ul className="m-0 list-disc space-y-2 pl-4 text-sm leading-relaxed text-[var(--ink-muted)]">
-            {master.signatureQuestions.map((q) => (
-              <li key={q}>{q}</li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="border-t border-[var(--border)] pt-4 text-xs leading-relaxed text-[var(--ink-dim)]">
-          {master.avatarCredit ? (
-            <>
-              照片来源：{master.avatarCredit.author}（{master.avatarCredit.year}）·{' '}
-              {master.avatarCredit.license} · {master.avatarCredit.modifications}
-              {safeCreditUrl && (
-                <>
-                  {' '}
-                  ·{' '}
-                  <a
-                    href={safeCreditUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[var(--accent)] hover:underline"
-                  >
-                    查看原始页面
-                  </a>
-                </>
-              )}
-            </>
-          ) : (
-            '头像说明：暂无可核验的自由许可历史照片，当前使用极简字标头像。'
-          )}
-        </div>
-      </div>
-    </ModalSheet>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

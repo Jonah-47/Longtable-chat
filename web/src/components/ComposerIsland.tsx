@@ -268,7 +268,7 @@ export function ComposerIsland({
                 <select
                   value={thinkingTier}
                   onChange={(event) => onChangeThinkingTier(event.target.value as ThinkingTier)}
-                  className="h-full appearance-none rounded-md bg-transparent pr-6 pl-1"
+                  className="h-full appearance-none [-webkit-appearance:none] rounded-md bg-transparent pr-6 pl-1"
                 >
                   {THINKING_OPTIONS.map((option) => (
                     <option key={option.id} value={option.id} title={option.tip}>{option.label}</option>

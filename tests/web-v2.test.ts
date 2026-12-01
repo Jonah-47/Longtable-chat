@@ -29,9 +29,10 @@ import {
   detectClientCrisis,
   resolveEffectiveSafetyState,
 } from '../web/src/lib/safety.js';
+import { getCollectorNumber } from '../web/src/lib/collectorCard.js';
 import { computeSeatedFlipIds } from '../web/src/lib/seatFlip.js';
 import { applyDocumentTheme } from '../web/src/lib/utils.js';
-import type { ChatSession } from '../web/src/types.js';
+import type { ChatSession, MasterProfile } from '../web/src/types.js';
 
 function createMockRes() {
   const res = new EventEmitter() as EventEmitter & {
@@ -447,4 +448,16 @@ test('SeatCard 3D flip trigger deals all seats on room entry, flips only new sea
     }),
     [],
   );
+});
+
+test('Collector card serial numbers use the full catalog order across rooms and roster changes', () => {
+  const res = createMockRes();
+  handleMasters({ method: 'GET', headers: {} } as http.IncomingMessage, res as unknown as http.ServerResponse);
+
+  const { masters } = JSON.parse(res.chunks.join('')) as { masters: MasterProfile[] };
+  assert.equal(masters.length, 40);
+  assert.equal(getCollectorNumber(masters, masters[0]!.id), '01');
+  assert.equal(getCollectorNumber(masters, 'nietzsche'), '11');
+  assert.equal(getCollectorNumber(masters, masters[39]!.id), '40');
+  assert.equal(getCollectorNumber([], 'nietzsche'), undefined);
 });

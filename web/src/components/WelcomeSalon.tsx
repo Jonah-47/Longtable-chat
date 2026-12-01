@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import { useState } from 'react';
 import type { MasterId, MasterProfile, RoomProfile, SalonProfile } from '../types';
+import { getCollectorNumber } from '../lib/collectorCard';
 import { computeSeatedFlipIds } from '../lib/seatFlip';
 import { cn } from '../lib/utils';
 import { SeatCard } from './SeatCard';
@@ -8,8 +9,9 @@ import { SeatCard } from './SeatCard';
 interface WelcomeSalonProps {
   room: RoomProfile;
   seatedMasters: MasterProfile[];
+  allMasters: MasterProfile[];
   salons: SalonProfile[];
-  onInspectMaster: (master: MasterProfile) => void;
+  onInspectMaster: (master: MasterProfile, trigger: HTMLElement) => void;
   onStartSalon: (salon: SalonProfile) => void;
   onApplyPreset: (masterIds: string[]) => void;
   onSendStarter: (prompt: string) => void;
@@ -25,6 +27,7 @@ const ROOM_HEADLINES: Record<string, string> = {
 export function WelcomeSalon({
   room,
   seatedMasters,
+  allMasters,
   salons,
   onInspectMaster,
   onStartSalon,
@@ -88,11 +91,12 @@ export function WelcomeSalon({
   return (
     <section key={room.id} className="mx-auto flex max-w-[680px] flex-col gap-8 pt-8 pb-8 sm:pt-16">
       <div>
-        <div className="flex flex-wrap items-start justify-center gap-2 sm:gap-4" aria-label="本桌入席人物">
+        <div className="flex flex-wrap items-start justify-center gap-2 md:gap-4" aria-label="本桌入席人物">
           {seatedMasters.map((master) => (
             <SeatCard
               key={master.id}
               master={master}
+              number={getCollectorNumber(allMasters, master.id)}
               flipIndex={deal.flipIds.indexOf(master.id)}
               onInspect={onInspectMaster}
             />

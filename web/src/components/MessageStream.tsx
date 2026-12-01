@@ -31,7 +31,7 @@ interface MessageStreamProps {
   transientNotices: string[];
   partialRecovery: PartialRecoveryState | null | undefined;
   isStreaming: boolean;
-  onInspectMaster: (master: MasterProfile) => void;
+  onInspectMaster: (master: MasterProfile, trigger: HTMLElement) => void;
   onJumpToTurn: (turnId: string, fromTurnId?: string) => void;
   onRespondToTurn: (turn: SessionItem, responderId: MasterId) => void;
   onExpandTurn: (turn: SessionItem) => void;
@@ -187,7 +187,7 @@ export function MessageStream({
             <div className="flex items-start gap-4">
               <button
                 type="button"
-                onClick={() => master && onInspectMaster(master)}
+                onClick={(event) => master && onInspectMaster(master, event.currentTarget)}
                 title={`查看 ${item.shortName || master?.shortName || ''} 资料`}
                 aria-label={`查看 ${item.masterName || item.shortName || ''} 资料`}
                 className="shrink-0 rounded-full transition-transform hover:scale-105"
@@ -207,7 +207,7 @@ export function MessageStream({
                 <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
                   <button
                     type="button"
-                    onClick={() => master && onInspectMaster(master)}
+                    onClick={(event) => master && onInspectMaster(master, event.currentTarget)}
                     className="font-editorial text-sm font-medium tracking-tight text-[var(--ink)] hover:text-[var(--accent)]"
                   >
                     {item.shortName || master?.shortName || item.masterName || '嘉宾'}

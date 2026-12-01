@@ -54,6 +54,7 @@ import {
   recordClientLog,
   setActiveClientRequestId,
 } from './lib/telemetry';
+import { getCollectorNumber } from './lib/collectorCard';
 import { applyDocumentTheme, cn, createId, normalizeTheme } from './lib/utils';
 import type {
   AppPreferences,
@@ -116,6 +117,8 @@ export function App() {
   const [returnScrollPos, setReturnScrollPos] = useState<number | null>(null);
 
   const chatScrollRef = useRef<HTMLDivElement>(null);
+  const profileTriggerRef = useRef<HTMLElement | null>(null);
+  const profileAskedRef = useRef(false);
   const messageInputRef = useRef<HTMLTextAreaElement>(null);
   const passcodeInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -1216,6 +1219,29 @@ export function App() {
     messageInputRef.current?.focus();
   }, []);
 
+  const handleInspectMaster = (master: MasterProfile, trigger: HTMLElement) => {
+    profileTriggerRef.current = trigger;
+    profileAskedRef.current = false;
+    setProfileMaster(master);
+  };
+
+  const handleAskProfileQuestion = (master: MasterProfile, question: string) => {
+    const prompt = `@${master.shortName} ${question}`;
+    setComposerText((prev) => prev.trim() ? `${prompt}\n\n${prev}` : prompt);
+    profileAskedRef.current = true;
+    setProfileMaster(null);
+    setRosterOpen(false);
+  };
+
+  const restoreProfileFocus = () => {
+    if (profileAskedRef.current) {
+      // Wait until both Radix focus scopes have released focus when opened from the roster.
+      requestAnimationFrame(() => messageInputRef.current?.focus());
+    } else {
+      profileTriggerRef.current?.focus();
+    }
+  };
+
   const handleExportMarkdown = useCallback(() => {
     if (!currentSession || currentSession.items.length === 0) {
       showToast('当前会话暂无可导出的对话内容');
@@ -1397,7 +1423,7 @@ export function App() {
                   liveTurns={liveTurns}
                   isScheduling={isScheduling}
                   onMentionMaster={handleMentionMaster}
-                  onInspectMaster={setProfileMaster}
+                  onInspectMaster={handleInspectMaster}
                   onOpenRoster={() => setRosterOpen(true)}
                 />
               )}
@@ -1435,8 +1461,9 @@ export function App() {
                   <WelcomeSalon
                     room={currentRoom}
                     seatedMasters={seatedMasters}
+                    allMasters={masters}
                     salons={salons}
-                    onInspectMaster={setProfileMaster}
+                    onInspectMaster={handleInspectMaster}
                     onStartSalon={handleStartSalon}
                     onApplyPreset={setActiveRosterIds}
                     onSendStarter={(prompt) => void sendUserMessage(prompt)}
@@ -1453,7 +1480,7 @@ export function App() {
                     transientNotices={transientNotices}
                     partialRecovery={currentSession?.partialRecovery}
                     isStreaming={isStreaming}
-                    onInspectMaster={setProfileMaster}
+                    onInspectMaster={handleInspectMaster}
                     onJumpToTurn={handleJumpToTurn}
                     onRespondToTurn={(turn, responderId) =>
                       void handleTriggerDebate({ targetTurn: turn, preferredResponderId: responderId })
@@ -1566,7 +1593,7 @@ export function App() {
             masters={masters}
             activeMasterIds={activeMasterIds}
             onChangeActiveIds={setActiveRosterIds}
-            onInspectMaster={setProfileMaster}
+            onInspectMaster={handleInspectMaster}
           />
 
           <SettingsModal
@@ -1594,7 +1621,17 @@ export function App() {
             }}
           />
 
-          <ProfileModal master={profileMaster} onClose={() => setProfileMaster(null)} />
+          {profileMaster && (
+            <ProfileModal
+              key={profileMaster.id}
+              master={profileMaster}
+              number={getCollectorNumber(masters, profileMaster.id)}
+              total={masters.length}
+              onClose={() => setProfileMaster(null)}
+              onRestoreFocus={restoreProfileFocus}
+              onAskQuestion={handleAskProfileQuestion}
+            />
+          )}
 
           <QuoteCardModal
             turn={quoteCardTurn}

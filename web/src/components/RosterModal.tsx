@@ -13,7 +13,7 @@ interface RosterModalProps {
   masters: MasterProfile[];
   activeMasterIds: MasterId[];
   onChangeActiveIds: (ids: MasterId[]) => void;
-  onInspectMaster: (master: MasterProfile) => void;
+  onInspectMaster: (master: MasterProfile, trigger: HTMLElement) => void;
 }
 
 const MAX_SEATS = 5;
@@ -257,7 +257,7 @@ export function RosterModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onInspectMaster(master)}
+                  onClick={(event) => onInspectMaster(master, event.currentTarget)}
                   aria-label={`查看 ${master.name} 介绍`}
                   title={`查看 ${master.shortName} 简介`}
                   className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-dim)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"

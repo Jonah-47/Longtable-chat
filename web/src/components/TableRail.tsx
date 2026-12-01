@@ -9,7 +9,7 @@ interface TableRailProps {
   liveTurns: LiveStreamingTurn[];
   isScheduling: boolean;
   onMentionMaster: (master: MasterProfile) => void;
-  onInspectMaster: (master: MasterProfile) => void;
+  onInspectMaster: (master: MasterProfile, trigger: HTMLElement) => void;
   onOpenRoster: () => void;
 }
 
@@ -41,7 +41,7 @@ export function TableRail({
                 onClick={() => onMentionMaster(master)}
                 onContextMenu={(event) => {
                   event.preventDefault();
-                  onInspectMaster(master);
+                  onInspectMaster(master, event.currentTarget);
                 }}
                 title={`点击 @${master.shortName}（右键查看简介）`}
                 className={cn(
